@@ -1,31 +1,44 @@
-Commit: ba604ec8552091ea7b7cc87559e6cef45c968d2b
-Verdict: fail
+Commit: 443ffd2620fa82f117b7bbe490c8626878e6cf7e
+Verdict: pass
 
-Cold review of slice T25 at ba604ec8 against base 3563ea94 (Go reference gotoesdev/gotoes 8fb72a1; the slice has no Go counterpart, as its commits say).
+Cold review of slice T25, round 2 (confirmation), at 443ffd26. Round 1 was at ba604ec8 (verdict fail, three findings). This round is read only: I ran no gate. The gate output supplied, `/tmp/claude-0/s/336098285453/scratchpad/deep2.log` (`scripts/check deep`), ends "deep gate passed", and the caller reports exit 0.
 
-`scripts/check full`, run in a scratch worktree of ba604ec8 with its own `CARGO_TARGET_DIR`, `CARGO_BUILD_JOBS=4`, PostgreSQL 16 on `PATH`, under `timeout`: exit 0 ("full gate passed"). The changed listener test alone, `cargo nextest run -p gotoes-postgres --stress-count 60`: 60 of 60 passed (no concurrent load).
+## Round-1 findings
+
+1. **`crates/gotoes-sqlite/src/reads_tests.rs` header, half-reflowed.** Fixed in 13f1a00b. Lines 1-6 are now one paragraph, filled to width with no short line in the middle. So the claim at `TIDY.md` "Done in slice T25", item 6 ("Entries 9, 10 and 11 (findings 182 to 184). Done outside `common/` and the Durable Object crate.") is now true for this item.
+2. **`crates/gotoes-localstore/src/lib.rs:7-8`, half-reflowed.** Fixed in e3fa6f31. Lines 4-9 are one paragraph filled to width, and the wording has not changed.
+3. **`FACTORY.md` cargo-mutants version wording.** Fixed in 443ffd26. The text now says "cargo-mutants (measured with 27.1.0 on 2027-01-01; CI installs the latest release)". That is true: `.github/workflows/ci.yml:55` and `:74` install `cargo-mutants` with no version.
+
+## The merge resolution in FACTORY.md (e3efe176)
+
+Against `origin/main` (cf11546e, an ancestor of HEAD), `git diff --word-diff origin/main HEAD -- FACTORY.md` changes only T25's parts of the mutation gate paragraph:
+- the sentence that said own-package testing "was measured ... and was not adopted" is replaced by the finding-175 correction, with the old claim quoted for the record;
+- the finding-176 measurement block and its table are added after the paragraph.
+
+DO3's text in the same paragraph is unchanged, byte for byte:
+- exclusions (a) and (b);
+- "The functions in (b) run in workerd in the workers stage since slice DO3 ...";
+- the 37-mutant measurement;
+- the test Worker's `exclude_re` and its 209 mutants.
+
+DO3's amended list of the gate's own files (`package.json`, `package-lock.json`) is kept. Nothing in DO3's text was lost or duplicated.
+
+## The rest of the slice's own changes since round 1
+
+- **`crates/gotoes-testkit/src/helpers/tests.rs:59-74`, the new self-waking test (13f1a00b).** The future calls `wake_by_ref` and returns `Pending` on its first poll, and `Ready` on any later poll. `ready_now` polls with `Waker::noop()`, so the wake does nothing and the expected panic comes. A `ready_now` that polled again after a wake would get `Ready` and not panic, so `#[should_panic]` would fail. The comment states what the test does.
+- **`TIDY.md`, the new item 3 (the adversary's L6, 443ffd26) and the renumbering of the "done" items from 3-5 to 4-6.**
+  - The description matches the code. `keep.rs:41-42` reads `connected_at` after `reconnect` returns, and no test moves the clock while an attempt is in progress.
+  - The item is filed as a deferral, with no change to library code.
+  - The renumbered items keep their text.
+- **Files outside the slice.** The slice's own changes against the merged main (`git diff origin/main HEAD --stat`) touch no file under `crates/gotoes-durableobject`, `crates/gotoes-sqlite/src/common/`, `scripts/`, `.cargo/` or `.github/`.
+
+Everything else found correct in round 1 is unchanged since ba604ec8, apart from the merged DO3 files:
+- `ready_now` against its row, with `public-items.txt` and `public-surface.txt` updated;
+- the `.now()` rewrites;
+- the fixture move (finding 184);
+- the deleted erasure tests (finding 183);
+- the listener test (finding 174).
 
 ## Findings
 
-1. **`crates/gotoes-sqlite/src/reads_tests.rs:4-5` is still half-reflowed, and `TIDY.md:2017` records finding 182 as done.** Finding 182 names this header ("kept" / "in columns", `reads_tests.rs:1-4`). Commit 1060c8f8 says the header "was half-reflowed" and reflows it, but the short line has only moved down one: line 4 now ends "the store as appended. Not in Go, whose" (42 columns) and line 5 carries on "memory store filters in memory; ...". `TIDY.md:2017` ("Entries 9, 10 and 11 (findings 182 to 184). Done outside `common/` and the Durable Object crate.") is therefore not true for this item. Fix: reflow lines 1-6 as one paragraph.
-
-2. **`crates/gotoes-localstore/src/lib.rs:7-8` is half-reflowed by this slice.** Commit 19c03533 rewrote lines 5-7 and left line 7 as "//! it. In Go these are" (25 columns), followed by the old line 8, "//! private parts of `memorystore` and of `internal/store`; ...". Finding 182 is about exactly this defect (the same as finding 170 before it), so the slice that fixes it adds a new one. Fix: reflow lines 4-9.
-
-3. **Low, no change to behaviour: `FACTORY.md:71`, "cargo-mutants (27.1.0 since 2027-01-01)".** This can be read as saying the version is fixed from that date. It is not fixed: `.github/workflows/ci.yml:54` and `:67` install `cargo-mutants` with no version, so CI takes the latest release. 27.1.0 is the version installed here (`cargo mutants --version`). The statement about the setting is correct (see below). Suggested wording: "cargo-mutants (27.1.0 on 2027-01-01; CI installs the latest)". This finding alone would not fail the slice.
-
-## Checked and found correct
-
-- **`ready_now` against its row** (`MAPPING.md` "A future polled once (slice T25)"). `crates/gotoes-testkit/src/helpers.rs:60-69` matches the row: `pub fn ready_now<F: IntoFuture>(future: F) -> F::Output`, `#[track_caller]`, not `#[must_use]`, not `async`. It calls `into_future`, polls once with `Waker::noop()`, and panics "the future was pending at its first poll". It is re-exported at the crate root (`lib.rs:45`). `public-items.txt` and `public-surface.txt` are updated. The dependency row ("none") holds: the testkit's `Cargo.toml` did not change. The tests in `helpers/tests.rs` cover what the commit lists. The "pending once" test fails if the function polls a second time, because the second poll returns Ready and the expected panic would not come. The location test compares against the calling line. On idiom (item 4) I have nothing beyond the rows review.
-- **The `.now()` rewrite.** I read every changed call in `gotoes-memorystore` (lifecycle, limit, live, reported_start, start, traits, aggregate tests), in `gotoes-sqlite` (open, storage tests) and in `gotoes-localstore/src/stream/tests.rs`. Each `X.now()` became `ready_now(X)`, and every `.expect`, `assert!` and `assert_eq!` around it is unchanged. No assertion was removed or weakened. Only the panic text changed (from "the store's future waited" to the kit's), and no test matches on that text (grep).
-- **The fixture move (184).** `shared_tests.rs` diffed against the removed half of the old `gotoes-sqlite/src/fixture_tests.rs` differs only in its header, its imports (`super::Store`, the kit's `ready_now`), the deleted `Now` trait, and the six `.now()` to `ready_now(...)` rewrites. On the memory side `MemoryStore` became `Store`, which is the alias both fixtures define. Both fixtures re-export the same 21 names.
-- **The deleted erasure tests (183).** The old `gotoes-memorystore/src/erasure/tests.rs`, diffed against `crates/gotoes/src/store/expired_erasure/tests.rs`: lines 6-124 are identical apart from the `erasable_before` import. So every deleted test still runs in `gotoes`. Both `mod` lines are gone (`gotoes-memorystore/src/erasure.rs`, `gotoes-sqlite/src/erasure.rs`).
-- **The listener test (174).** Both new waits are bounded by `REPORTED` (2 s), and each reports a failure with `assert!`. The stated reasons hold:
-  - `attempt` (`crates/gotoes-postgres/src/listener.rs:213-217`) creates the `ATTEMPT_DEADLINE` sleep inside `select!` and drops it when the `select!` ends. `reconnect` returns straight away, and `keep` (`listener/keep.rs:42-43`) reads `connected_at` with no `await` in between.
-  - `ManualSleep`'s `Drop` removes it from `pending` (`gotoes-testkit/src/clock.rs`, `impl Drop for ManualSleep`). `pending_sleeps` counts `pending`.
-  - `Listener::open` reads the connect time before it returns (`listener.rs:147-148`), so `idle_sleeps`' doc is true when it is called after `started`.
-  - The count cannot reach `idle` too early. `listening_again` returns only after the `LISTEN`, which is sent only after the deadline sleep has been created. The erasure loop's one-minute sleep does not end within the test's 24 s of clock.
-  - `INTERVAL` is the only 60 s sleep asked for before any reconnect.
-  - No library file and no deadline changed.
-- **FACTORY.md (175, 176).** `.cargo/mutants.toml` sets neither `test_workspace` nor `test_package`, and `scripts/mutation-gate` passes neither option, so each mutant is tested only with its own package's tests, as the new text says. The Durable Object exclusions sentence is the same, byte for byte, as at 3563ea94 (compared with `cmp`). No file under `scripts/`, `.cargo/`, `.config/`, `.github/`, `clippy.toml`, `deny.toml`, `rust-toolchain.toml` or `Cargo.toml` changed (`git diff --stat`), so no gate setting, timeout, exclusion or limit changed. I could not re-run the measured figures. They are stated as one set of runs with their conditions.
-- **Files outside the slice.** `git diff --stat 3563ea94 HEAD -- crates/gotoes-durableobject crates/gotoes-sqlite/src/common` is empty.
-- **The other docs (182).** `gotoes-localstore/Cargo.toml` and `lib.rs` now name `gotoes-durableobject`, which does depend on it (`crates/gotoes-durableobject/Cargo.toml:16`). `gotoes-sqlite/src/lib.rs` and `stream.rs` are reflowed. `gotoes-localstore/src/lifecycle.rs` now ends with its Go reference. `lifecycle/tests.rs` uses `expired_erasure::INTERVAL`.
+None.

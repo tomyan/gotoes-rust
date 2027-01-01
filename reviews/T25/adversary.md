@@ -1,25 +1,42 @@
-Commit: ba604ec8552091ea7b7cc87559e6cef45c968d2b
-Verdict: fail
+Commit: 443ffd2620fa82f117b7bbe490c8626878e6cf7e
+Verdict: capped
 
-# Test adversary review of slice T25, round 1
+# Test adversary review of slice T25, round 2 of 2
 
-Base 3563ea94. Each variant below was applied in a scratch worktree at the
-reviewed commit and the whole workspace was run with
-`cargo nextest run --workspace --no-fail-fast` and its own
-`CARGO_TARGET_DIR`. The unchanged commit passes: 3544 tests, 0 failed.
+Base 3563ea94. Each variant was applied in a scratch worktree at
+443ffd26 and built with its own `CARGO_TARGET_DIR`. `ready_now`
+variants were run with `cargo nextest run -p gotoes-testkit`; a variant
+that passed there was also run with `cargo nextest run --workspace`
+(3547 tests). Listener variants were run with
+`cargo nextest run -p gotoes-postgres`.
 
-The slice adds one behaviour, `gotoes_testkit::ready_now`. The listener
-test change adds no behaviour; the variants of `listener/keep.rs` below
-check whether the new waits (`idle_sleeps`, `connect_time_read`) let a
-listener that counts the reconnect interval wrongly pass.
+## Round 1, in short
 
-## `ready_now`
+Round 1 (at ba604ec8, verdict fail) tried nine variants of `ready_now`
+(V1 to V9) and six of `listener/keep.rs` (L1 to L6). Two passed:
 
-### V1: poll again while the future wakes its waker (survived, class (a))
+- V1, class (a): `ready_now` polls again for as long as the future wakes
+  its waker, so a future that wakes itself and is pending once (as
+  `tokio::task::yield_now()` is outside a runtime) was returned as ready.
+- L6, class (b): the listener's connect time read at the start of the
+  successful attempt. Outside this slice (the reconnect behaviour of an
+  earlier slice); it is recorded in TIDY.md.
+
+L5 passed but gives the same results as the commit, so it had no
+verdict weight. The rest were caught.
+
+## V1 is now refused
+
+13f1a00b added
+`helpers::tests::given_a_future_that_wakes_itself_and_is_pending_once_then_it_panics`.
+V1, exactly as given in round 1, now fails that test (341 passed,
+1 failed).
+
+## New variants of `ready_now`
+
+### V10: one more poll when the future woke its waker (caught)
 
 ```diff
- #[track_caller]
- pub fn ready_now<F: IntoFuture>(future: F) -> F::Output {
 +    struct Flag(std::sync::atomic::AtomicBool);
 +    impl std::task::Wake for Flag {
 +        fn wake(self: std::sync::Arc<Self>) {
@@ -35,275 +52,195 @@ listener that counts the reconnect interval wrongly pass.
 -    {
 -        Poll::Ready(output) => output,
 -        Poll::Pending => panic!("the future was pending at its first poll"),
-+    loop {
+-    }
++    if let Poll::Ready(output) = future.as_mut().poll(&mut Context::from_waker(&waker)) {
++        return output;
++    }
++    if flag.0.load(std::sync::atomic::Ordering::SeqCst) {
 +        if let Poll::Ready(output) = future.as_mut().poll(&mut Context::from_waker(&waker)) {
 +            return output;
 +        }
-+        if !flag.0.swap(false, std::sync::atomic::Ordering::SeqCst) {
-+            panic!("the future was pending at its first poll");
-+        }
-     }
- }
-```
-
-No test caught it: 3544 passed. It is the shape of a small executor
-without parking (run until the future stops waking itself), which an
-author can write in the belief that it is a stricter `block_on`. It
-breaks the documented contract ("it is not polled again") and the
-purpose the doc gives it: "a test that must show a call did not wait uses
-it as the check". A future that wakes its own waker and returns
-`Pending`, such as `tokio::task::yield_now()` (which, outside a runtime,
-calls `wake_by_ref`), is returned as ready instead of panicking, so a
-store call that came to yield would pass the stores' "did not wait"
-checks. The only pending-once test,
-`given_a_future_that_is_pending_once_then_it_panics_and_does_not_poll_again`,
-uses a `poll_fn` that never wakes, so the variant treats it as stuck and
-panics as the test expects.
-
-Class (a): a plausible mistake that changes the result for a common kind
-of future (one that yields) and defeats the check callers use it for.
-
-Test needed: a future that wakes its waker and is pending at its first
-poll, ready at its second, must panic. Tried in the scratch copy; it
-passes against the commit and refuses V1:
-
-```rust
-#[test]
-#[should_panic(expected = "the future was pending at its first poll")]
-fn given_a_future_that_wakes_itself_and_is_pending_once_then_it_panics() {
-    let mut polled = 0;
-    ready_now(std::future::poll_fn(move |cx| {
-        polled += 1;
-        if polled == 1 {
-            cx.waker().wake_by_ref();
-            std::task::Poll::Pending
-        } else {
-            std::task::Poll::Ready(())
-        }
-    }));
-}
-```
-
-### V2: poll a second time when the first is pending (caught)
-
-```diff
--        Poll::Pending => panic!("the future was pending at its first poll"),
-+        Poll::Pending => match future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-+            Poll::Ready(output) => output,
-+            Poll::Pending => panic!("the future was pending at its first poll"),
-+        },
++    }
++    panic!("the future was pending at its first poll")
 ```
 
 Caught by
-`helpers::tests::given_a_future_that_is_pending_once_then_it_panics_and_does_not_poll_again`.
+`helpers::tests::given_a_future_that_wakes_itself_and_is_pending_once_then_it_panics`.
 
-### V3: no `#[track_caller]` (caught)
+### V11: a waker that panics with its own message when woken (caught)
 
 ```diff
--#[track_caller]
++    struct Never;
++    impl std::task::Wake for Never {
++        fn wake(self: std::sync::Arc<Self>) {
++            panic!("the future woke its waker, so it would wait");
++        }
++    }
++    let waker = Waker::from(std::sync::Arc::new(Never));
+     let mut future = pin!(future.into_future());
+-    match future
+-        .as_mut()
+-        .poll(&mut Context::from_waker(Waker::noop()))
+-    {
++    match future.as_mut().poll(&mut Context::from_waker(&waker)) {
+```
+
+Caught by
+`helpers::tests::given_a_future_that_wakes_itself_and_is_pending_once_then_it_panics`
+(wrong message).
+
+### V11b: a waker that panics with the pending message when woken (survived, class (b))
+
+As V11, with the waker's panic message the one `ready_now` documents:
+
+```diff
++    struct Never;
++    impl std::task::Wake for Never {
++        fn wake(self: std::sync::Arc<Self>) {
++            panic!("the future was pending at its first poll");
++        }
++    }
++    let waker = Waker::from(std::sync::Arc::new(Never));
+     let mut future = pin!(future.into_future());
+-    match future
+-        .as_mut()
+-        .poll(&mut Context::from_waker(Waker::noop()))
+-    {
++    match future.as_mut().poll(&mut Context::from_waker(&waker)) {
+```
+
+No test caught it: 342 testkit tests and 3547 workspace tests passed.
+It is an author's attempt at a stricter check ("a future that wakes its
+waker is one that would wait"), and it breaks two documented results:
+
+1. A future that wakes its waker and is ready at the same poll panics
+   instead of returning its output. The doc says the waker does nothing.
+   Checked in the scratch copy with
+   `ready_now(poll_fn(|cx| { cx.waker().wake_by_ref(); Poll::Ready(()) }))`:
+   the commit returns `()`, V11b panics.
+2. For a future that wakes itself and is pending (the case V1 was about,
+   such as `yield_now()` outside a runtime), the panic's location is the
+   `panic!` inside the waker in `helpers.rs`, not the line that called
+   `ready_now`, which the doc promises. The location test uses
+   `pending()`, which never wakes, and the self-waking test checks only
+   the message.
+
+Class (b): the store futures `ready_now` is written for do not wake
+their waker, so results change only for futures that wake themselves.
+It takes no knowledge of a test's values (the message is the function's
+own documented message), so it is not class (c).
+
+Test needed, in `crates/gotoes-testkit/src/helpers/tests.rs`: either a
+future that wakes its waker and is ready at its first poll, whose output
+is returned:
+
+```rust
+#[test]
+fn given_a_future_that_wakes_itself_and_is_ready_then_its_output_is_returned() {
+    let quote = ready_now(std::future::poll_fn(|cx| {
+        cx.waker().wake_by_ref();
+        std::task::Poll::Ready("quote-1")
+    }));
+    assert_eq!(quote, "quote-1");
+}
+```
+
+or the location test repeated with the self-waking pending future of
+`given_a_future_that_wakes_itself_and_is_pending_once_then_it_panics`.
+The first refuses V11b on its own; the second refuses it too and also
+ties the documented location to the self-waking case.
+
+### V12: poll once inside an entered tokio runtime (survived, class (c))
+
+```diff
  pub fn ready_now<F: IntoFuture>(future: F) -> F::Output {
++    let runtime = tokio::runtime::Builder::new_current_thread()
++        .enable_time()
++        .build()
++        .expect("runtime");
++    let _entered = runtime.enter();
+     let mut future = pin!(future.into_future());
 ```
 
-Caught by `helpers::tests::given_a_pending_future_then_the_panic_is_at_the_callers_line`.
+No test caught it: 342 testkit tests passed. The future is still polled
+once with the no-op waker, but in a runtime's context, so a future that
+calls `tokio::spawn` returns ready where the commit panics ("there is no
+reactor running"); the spawned task never runs. A store call that handed
+its work to a spawned task would then pass a "did not wait" check.
+Class (c): adding a runtime is a deliberate feature, not a slip, and it
+is not a mistake a careless author makes by omission. Test that would
+refuse it: `#[should_panic] ready_now(async { drop(tokio::spawn(async {})); })`,
+though that test states tokio's behaviour more than `ready_now`'s.
 
-### V4: panic from a helper without `#[track_caller]` (caught)
-
-```diff
--        Poll::Pending => panic!("the future was pending at its first poll"),
-+        Poll::Pending => pending_at_first_poll(),
- ...
-+fn pending_at_first_poll() -> ! {
-+    panic!("the future was pending at its first poll")
-+}
-```
-
-Caught by `helpers::tests::given_a_pending_future_then_the_panic_is_at_the_callers_line`.
-
-### V5: another panic message (caught)
-
-```diff
--        Poll::Pending => panic!("the future was pending at its first poll"),
-+        Poll::Pending => panic!("future not ready"),
-```
-
-Caught by `helpers::tests::given_a_pending_future_then_it_panics` and
-`helpers::tests::given_a_future_that_is_pending_once_then_it_panics_and_does_not_poll_again`.
-
-### V6: poll until ready in a busy loop (caught)
-
-```diff
--        Poll::Pending => panic!("the future was pending at its first poll"),
-+        Poll::Pending => loop {
-+            if let Poll::Ready(output) = future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-+                break output;
-+            }
-+        },
-```
-
-Caught by the pending-once test (returns instead of panicking) and by
-the two `pending()` tests, which nextest ends at its 10 s deadline.
-
-### V7: poll up to three times, then panic (caught)
+### V13: a second poll with the same context (caught)
 
 ```diff
 -    match future
 -        .as_mut()
 -        .poll(&mut Context::from_waker(Waker::noop()))
 -    {
--        Poll::Ready(output) => output,
++    let mut cx = Context::from_waker(Waker::noop());
++    match future.as_mut().poll(&mut cx) {
+         Poll::Ready(output) => output,
 -        Poll::Pending => panic!("the future was pending at its first poll"),
--    }
-+    for _ in 0..3 {
-+        if let Poll::Ready(output) = future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-+            return output;
-+        }
-+    }
-+    panic!("the future was pending at its first poll")
-```
-
-Caught by the pending-once test.
-
-### V8: bound `F: Future`, no `into_future` (caught)
-
-```diff
--pub fn ready_now<F: IntoFuture>(future: F) -> F::Output {
--    let mut future = pin!(future.into_future());
-+pub fn ready_now<F: Future>(future: F) -> F::Output {
-+    let mut future = pin!(future);
-```
-
-Refused at compile time by
-`helpers::tests::given_an_into_future_then_its_future_is_polled`
-(`QuoteRequest` is not a future). With the `IntoFuture` bound the
-function cannot reach the future without calling `into_future`.
-
-### V9: a parking `block_on` (poll, park 100 ms, poll again) (caught)
-
-```diff
-+    struct Unpark(std::thread::Thread);
-+    impl std::task::Wake for Unpark {
-+        fn wake(self: std::sync::Arc<Self>) { self.0.unpark(); }
-+    }
-+    let waker = Waker::from(std::sync::Arc::new(Unpark(std::thread::current())));
-     let mut future = pin!(future.into_future());
--    match future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
--        Poll::Ready(output) => output,
--        Poll::Pending => panic!("the future was pending at its first poll"),
--    }
-+    loop {
-+        match future.as_mut().poll(&mut Context::from_waker(&waker)) {
-+            Poll::Ready(output) => return output,
-+            Poll::Pending => std::thread::park_timeout(std::time::Duration::from_millis(100)),
-+        }
-+    }
-```
-
-Caught by the pending-once test and, at nextest's deadline, by the two
-`pending()` tests.
-
-## The listener test's waits
-
-Variants of `crates/gotoes-postgres/src/listener/keep.rs`.
-
-### L1: connect time read before the reconnect and its back-off (caught)
-
-```diff
--        (client, messages) = reconnect(&target).await;
--        connected_at = target.clock.instant();
-+        connected_at = target.clock.instant();
-+        (client, messages) = reconnect(&target).await;
++        Poll::Pending => match future.as_mut().poll(&mut cx) {
++            Poll::Ready(output) => output,
++            Poll::Pending => panic!("the future was pending at its first poll"),
++        },
+     }
 ```
 
 Caught by
-`listener_reconnect_tests::given_a_reconnect_after_a_failed_attempt_when_it_is_lost_4_s_later_then_the_next_reconnect_comes_6_s_later`.
+`helpers::tests::given_a_future_that_is_pending_once_then_it_panics_and_does_not_poll_again`
+and the self-waking test.
 
-### L2: connect time of the first connect only (caught)
+## New variant of the listener (the waits of finding 174)
+
+### L7: the connect time and the time lasted read from `std::time::Instant::now()`, not the store's clock (caught)
 
 ```diff
+-        let lasted = target
+-            .clock
+-            .instant()
+-            .saturating_duration_since(connected_at);
++        let lasted = Instant::now().saturating_duration_since(connected_at);
+ ...
 -        connected_at = target.clock.instant();
++        connected_at = Instant::now();
 ```
 
-Caught by the same test.
-
-### L3: interval counted from the loss (caught)
-
-```diff
-         (target.report)(Lapse::Lost, lost);
-+        connected_at = target.clock.instant();
-```
-
-Caught by the same test, by
+Caught by ten tests, among them
+`listener_reconnect_tests::given_a_reconnect_after_a_failed_attempt_when_it_is_lost_4_s_later_then_the_next_reconnect_comes_6_s_later`,
 `listener_reconnect_tests::given_a_connection_that_lasted_11_s_when_it_is_lost_then_it_is_reconnected_at_once`
-and by
+and
 `listener_deadline_tests::given_a_connection_that_lasted_4_s_when_it_is_lost_then_the_reconnect_comes_6_s_later_on_the_stores_clock`.
 
-### L4: wait for the time the connection lasted, not the rest of the interval (caught)
-
-```diff
--            .sleep(MIN_RECONNECT.saturating_sub(lasted))
-+            .sleep(lasted.min(MIN_RECONNECT))
-```
-
-Caught by ten tests, among them the three reconnect-interval tests above.
-
-### L5: connect time read one yield later (passed; not a wrong implementation)
-
-```diff
-         (client, messages) = reconnect(&target).await;
--        connected_at = target.clock.instant();
-         target.wake.notify_one();
-+        tokio::task::yield_now().await;
-+        connected_at = target.clock.instant();
-```
-
-Passed, 3544 tests, and 15 further runs of `listener_reconnect_tests`.
-On a real clock the value differs by the length of one yield, so the
-results do not change; it is listed because it shows what
-`connect_time_read` proves. Its count of pending sleeps returns to `idle`
-when the attempt's deadline sleep is dropped, not when `connected_at` is
-read; here the two are separated by a yield, and the test passes only
-because the listener task resumes well within the test's 10 ms polling
-step. The test's wait therefore does not let a wrongly counting listener
-pass: reading the time late makes the test fail (a 10 s wait where 6 s is
-expected), not pass. No verdict weight.
-
-### L6: connect time read at the start of the successful attempt (passed; outside this slice)
-
-```diff
--        (client, messages) = reconnect(&target).await;
--        connected_at = target.clock.instant();
-+        (client, messages, connected_at) = reconnect(&target).await;
- ...
--async fn reconnect<C: Clock>(target: &Target<C>) -> (Client, Messages) {
-+async fn reconnect<C: Clock>(target: &Target<C>) -> (Client, Messages, Instant) {
-     let mut wait = MIN_RECONNECT;
-     loop {
-+        let began = target.clock.instant();
-         match attempt(target).await {
--            Ok(connected) => return connected,
-+            Ok((client, messages)) => return (client, messages, began),
-```
-
-Passed, 3544 tests. The interval is then counted from before the
-handshake, so the next reconnect comes early by the handshake's length
-(up to `ATTEMPT_DEADLINE`, 20 s, for a slow server). No test moves the
-store's clock while a reconnect attempt is in progress. This is a gap in
-the reconnect behaviour of an earlier slice, not in a behaviour T25 adds:
-the test at the base commit has the same blind spot, and the slice's new
-waits neither open nor close it. It does not weigh on this verdict; it is
-recorded for the founder. Class (b) if judged: it changes results only
-when the handshake takes a noticeable share of the 10 s interval. The
-test that would refuse it: stall the reconnect's handshake with the
-freezing proxy, move the clock on (less than the 20 s deadline), release
-it, then drop the connection 4 s later and require a wait of 6 s.
+Round 1's L1 to L5 cover the rest of what the new waits (`idle_sleeps`,
+`connect_time_read`) prove; no new listener variant passed.
 
 ## Class (c) variants that passed
 
-None.
+- V12 (`ready_now` inside an entered tokio runtime). Test that would
+  refuse it: a future that calls `tokio::spawn` must panic.
 
 ## Survivors
 
-- V1 (`ready_now` polls again while the future wakes itself), class (a).
-  Needs the test
-  `given_a_future_that_wakes_itself_and_is_pending_once_then_it_panics`
-  given above, in `crates/gotoes-testkit/src/helpers/tests.rs`.
+- V11b, class (b), in the slice's behaviour (`ready_now`). Needs
+  `given_a_future_that_wakes_itself_and_is_ready_then_its_output_is_returned`
+  (above) or the location test repeated with a self-waking pending
+  future.
+- V12, class (c). No verdict weight.
+- L6 (round 1), class (b), outside this slice; already in TIDY.md.
+
+Round 2 is the cap, so the verdict is `capped`.
+
+## Entries for TIDY.md
+
+- `reviews/T25/adversary.md`, V11b, class (b): `ready_now` with a waker
+  that panics "the future was pending at its first poll" when woken
+  passes every test, yet panics for a future that wakes itself and is
+  ready, and puts the panic's location in `helpers.rs` for a future that
+  wakes itself and is pending. Test that would refuse it:
+  `given_a_future_that_wakes_itself_and_is_ready_then_its_output_is_returned`
+  in `crates/gotoes-testkit/src/helpers/tests.rs`, or the caller's-line
+  location test repeated with a self-waking pending future.
