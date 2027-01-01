@@ -38,11 +38,18 @@ pub(crate) struct Row {
 }
 
 /// A column that is none of the values the store writes: a real, a blob,
-/// or text that is not UTF-8. It is refused only when the store reads it,
-/// in column order, as rusqlite's `Row::get` refused it.
+/// a boolean, or text that is not UTF-8. Both implementations of
+/// [`Database`] hand such a column over as this, in its place in the row
+/// (the rusqlite connection, and the Durable Object binding since slice
+/// DO3), and it is refused only when the store reads it, in column order,
+/// as rusqlite's `Row::get` refused it. The error's text follows rusqlite's
+/// words so that the `SQLite` store's errors are what they were before the
+/// code was shared.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Unreadable {
-    /// The column's type as rusqlite names it: `Real`, `Blob` or `Text`.
+    /// The column's type: `Real`, `Blob` or `Text` as rusqlite names them,
+    /// or `Boolean`, which only the Durable Object binding gives (a value
+    /// workers-rs can give and the store never writes).
     pub(crate) kind: &'static str,
     /// For text that is not UTF-8, rusqlite's error for a read of it as
     /// text.

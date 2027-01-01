@@ -1,6 +1,7 @@
-//! What a stream reports of where it started: [`QueryStart`] on
-//! the shared stream, as the memory store's stream reports it, after making
-//! an unresolved query again.
+//! What a stream reports of where it started: [`QueryStart`] on the shared
+//! stream, as the memory store's stream reports it, after making an
+//! unresolved query again. The rules are documented once per store, on its
+//! public `QueryStream`; this type is crate-private.
 
 use gotoes::{Clock, QueryStart, Seq, StartWindow};
 use time::OffsetDateTime;
@@ -12,16 +13,8 @@ use crate::common::database::Database;
 impl<D: Database + Send, C: Clock> QueryStart for SharedStream<D, C> {
     type Error = Error;
 
-    /// Where a read starts, fixed when the query was made: for `Now`, the
-    /// highest sequence assigned then (a historical `Now` selects nothing);
-    /// for `AfterSeq`, its sequence; for `LatestN(n)`, one below the first
-    /// of the last `n` events the query selected, and the highest sequence
-    /// assigned when it selected none (founder decision 94; Go's
-    /// `cursorBeforeLatestN` gives the stored event before the first, or 0);
-    /// for `LatestOfSchemaType`, one below its one boundary, `None` when it
-    /// has none or the boundary is the first sequence, whatever the filters
-    /// (founder decisions 92, 103 and 106); for any other start, `None`.
-    /// The future completes when first polled.
+    /// As each store's `QueryStream` documents it, once an unresolved
+    /// query is made again.
     ///
     /// # Errors
     ///
@@ -33,10 +26,7 @@ impl<D: Database + Send, C: Clock> QueryStart for SharedStream<D, C> {
         opened.start_after().await.map_err(Error::from_local)
     }
 
-    /// The window of a `LatestN` read, fixed when the query was made: the
-    /// latest `n` events it selected, then the oldest `limit` of them;
-    /// on a live read, of the events stored then. `None` for any other
-    /// start. The future completes when first polled.
+    /// As each store's `QueryStream` documents it.
     ///
     /// # Errors
     ///
@@ -46,10 +36,7 @@ impl<D: Database + Send, C: Clock> QueryStart for SharedStream<D, C> {
         opened.window().await.map_err(Error::from_local)
     }
 
-    /// The time a `Time` or `Interval` read starts from, fixed when the
-    /// query was made: an `Interval` resolved at the store clock's time
-    /// then, to the nanosecond. `None` for any other start. The future
-    /// completes when first polled.
+    /// As each store's `QueryStream` documents it.
     ///
     /// # Errors
     ///

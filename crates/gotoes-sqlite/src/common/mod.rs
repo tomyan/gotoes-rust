@@ -9,8 +9,10 @@
 //! this module, and `gotoes-durableobject` declares it by `#[path]`
 //! (`MAPPING.md`, Area O, "How the SQL is shared"). Every item is
 //! crate-private, and the code names the crate's own `Error` and
-//! `OpenError` by the variants both crates' types have. Nothing here names
-//! rusqlite or `worker`.
+//! `OpenError` by the variants both crates' types have. Nothing here uses
+//! rusqlite or `worker`; the text of the error for a column of the wrong
+//! type follows rusqlite's words (`database.rs`), for the `SQLite` store's
+//! sake.
 
 /// The columns of the events table the store writes and reads, in the
 /// order of a row ([`sql::row`]): one list for the read, the insert and the

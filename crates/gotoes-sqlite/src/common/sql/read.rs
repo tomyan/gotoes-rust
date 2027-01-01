@@ -2,6 +2,7 @@
 //! (`select`) and hands their rows back decoded, merged into one order,
 //! through an iterator read lazily.
 
+use gotoes::query_rules::Selection;
 use gotoes::{Event, Filter, QueryOptions, Seq, Start};
 use time::OffsetDateTime;
 
@@ -60,6 +61,20 @@ pub(crate) struct Candidates<'c> {
 
 const BY_SEQ: &str = "WHERE seq = ?1";
 const DUE: &str = "WHERE expires_seconds IS NOT NULL AND (expires_seconds, expires_nanos) < (?1, ?2) ORDER BY seq";
+
+/// Whether a read with `selection` at `now` keeps a row read back: an
+/// event `selection` accepts, or a row that failed, which is kept so that
+/// the caller yields its error.
+pub(crate) fn accepted(
+    selection: &Selection,
+    now: OffsetDateTime,
+) -> impl Fn(&Result<Event, Error>) -> bool + '_ {
+    move |event| {
+        event
+            .as_ref()
+            .map_or(true, |event| selection.accepts(&event.metadata, now))
+    }
+}
 
 /// The stored event with sequence `seq`.
 pub(crate) fn event<D: Database + ?Sized>(database: &D, seq: Seq) -> Result<Option<Event>, Error> {

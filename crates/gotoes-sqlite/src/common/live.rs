@@ -87,11 +87,7 @@ impl<D: Database, C: Clock> LiveSource for Reader<D, C> {
             after: after.max(self.start),
             now,
         };
-        let accepted = |event: &Result<Event, Error>| {
-            event
-                .as_ref()
-                .map_or(true, |event| selection.accepts(&event.metadata, now))
-        };
+        let accepted = sql::accepted(selection, now);
         let database = self.shared.database();
         sql::oldest(&*database, &candidates, Some(1), |mut events| {
             events.find(accepted).transpose()

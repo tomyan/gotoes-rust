@@ -21,8 +21,9 @@ mod start;
 mod tests;
 
 /// The stream [`gotoes::EventStore::query_events`] gives on a
-/// [`DurableObjectStore`](crate::DurableObjectStore): each item an event with its state, or an error. The
-/// same stream as `gotoes_memorystore::QueryStream`, on this store.
+/// [`DurableObjectStore`](crate::DurableObjectStore): each item an event
+/// with its state, or an error. The same stream as
+/// `gotoes_memorystore::QueryStream`, on this store.
 ///
 /// A refused query yields its refusal on every poll, as Go's stream
 /// returns it from every `Next`. A historical read yields each event it

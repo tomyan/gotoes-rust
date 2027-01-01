@@ -124,6 +124,7 @@ const INSERT_COUNTER: &str = concat!(
     " (only, last_seq, seed) VALUES (1, ?1, ?2)"
 );
 const HOLDS_EVENTS: &str = concat!("SELECT EXISTS (SELECT 1 FROM ", table!(events), ")");
+
 /// The counter's row as stored: the highest sequence given, 0 before the
 /// first, and the seed, `None` for a database created without one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,6 +167,7 @@ pub(crate) fn insert_version<D: Database + ?Sized>(database: &D) -> Result<(), E
 }
 
 /// The counter's row, or `None` when the database has none.
+///
 /// A counter whose highest sequence is below 0, whose seed is below 1, or
 /// whose highest sequence is below its seed is one the store did not
 /// write, and is refused: the store writes the seed as the highest

@@ -3,7 +3,7 @@
 //! `GetEventBySeq`, `refuseUncommitted`, and the historical answer of
 //! `from_now.go`). The selection, the `LatestN` cut and the start reported
 //! are the shared rules of `gotoes::query_rules`, over the rows that the
-//! statements of `crate::sql` select.
+//! statements of `common::sql` select.
 
 use std::iter;
 
@@ -235,11 +235,7 @@ fn selected<D: Database>(
     });
     sql::oldest(database, candidates, limit, |events| {
         events
-            .filter(|event| {
-                event
-                    .as_ref()
-                    .map_or(true, |event| selection.accepts(&event.metadata, now))
-            })
+            .filter(sql::accepted(selection, now))
             .take(taken)
             .collect()
     })?

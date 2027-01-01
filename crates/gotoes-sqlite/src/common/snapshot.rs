@@ -22,13 +22,7 @@ impl<D: Database, C: Clock> Store<D, C> {
             now,
         };
         sql::oldest(&*self.database(), &candidates, None, |events| {
-            events
-                .filter(|event| {
-                    event
-                        .as_ref()
-                        .map_or(true, |event| selection.accepts(&event.metadata, now))
-                })
-                .collect()
+            events.filter(sql::accepted(&selection, now)).collect()
         })?
     }
 }
