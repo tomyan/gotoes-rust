@@ -7,12 +7,11 @@ use std::num::NonZeroU32;
 use std::time::Duration;
 
 use gotoes::{Clock, ErasureConfig, EventParams, EventStore, Filter, Owners, Payload, Seq, Start};
+use gotoes_testkit::ready_now;
 use time::OffsetDateTime;
 
 use crate::fixture_tests::Store;
-use crate::fixture_tests::{
-    Now, QuoteRevised, live_from, next_ids, quote_received, ready, started,
-};
+use crate::fixture_tests::{QuoteRevised, live_from, next_ids, quote_received, ready, started};
 use gotoes_testkit::ManualClock;
 
 /// Go's `appendContractEvent`, with a payload of type `P`.
@@ -22,15 +21,15 @@ fn append_as<C: Clock + 'static, P: Payload + Send + 'static>(
     owner: &str,
     payload: P,
 ) -> Seq {
-    store
-        .add_event(
+    ready_now(
+        store.add_event(
             EventParams::new("contract", "a", payload)
                 .with_id(id)
                 .with_owner(owner)
                 .with_namespace("domain"),
-        )
-        .now()
-        .expect("appended")
+        ),
+    )
+    .expect("appended")
 }
 
 /// Go's `appendContractEvent` of a tail event.
@@ -72,7 +71,7 @@ async fn given_a_live_read_with_an_upper_bound_then_events_above_it_are_not_deli
     let options = gotoes::QueryOptions::default()
         .with_to_seq(Seq::try_from(2).expect("a sequence"))
         .with_delivery(gotoes::Delivery::Live);
-    let mut stream = store.query_events(Vec::new(), options).now();
+    let mut stream = ready_now(store.query_events(Vec::new(), options));
     append(&store, "second");
     append(&store, "third");
 
@@ -113,7 +112,7 @@ fn append_owned<C: Clock + 'static>(
     if let Some(expires_at) = expires_at {
         params = params.with_erasure(gotoes::ErasureConfig::at(expires_at));
     }
-    store.add_event(params).now().expect("appended");
+    ready_now(store.add_event(params)).expect("appended");
 }
 
 // Go: cursorBeforeLatestN counts the events the query selects (eventMatchesFilters), not every
@@ -177,16 +176,16 @@ fn append_expiring<C: Clock + 'static, P: Payload + Send + 'static>(
     payload: P,
     expires_at: OffsetDateTime,
 ) -> Seq {
-    store
-        .add_event(
+    ready_now(
+        store.add_event(
             EventParams::new("contract", "a", payload)
                 .with_id(id)
                 .with_owner("scope-a")
                 .with_namespace("domain")
                 .with_erasure(ErasureConfig::at(expires_at)),
-        )
-        .now()
-        .expect("appended")
+        ),
+    )
+    .expect("appended")
 }
 
 /// A started store on a clock two days before the system's, as the
@@ -296,7 +295,7 @@ async fn given_the_clock_set_back_then_a_live_latest_n_stream_delivers_nothing_a
         clock.set(opened + Duration::from_secs(2));
         let n = NonZeroU32::new(latest).expect("not zero");
         let mut stream = live_from(&store, Vec::new(), Start::LatestN(n));
-        let reported = gotoes::QueryStart::start_after(&mut stream).now();
+        let reported = ready_now(gotoes::QueryStart::start_after(&mut stream));
         assert_eq!(reported, Ok(Seq::try_from(start).ok()), "latest {latest}");
         clock.set(opened);
         append_owned(&store, "later", "scope-a", None);

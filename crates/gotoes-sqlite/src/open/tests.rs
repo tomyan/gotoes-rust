@@ -5,10 +5,10 @@
 use gotoes::{
     Clock, Delivery, EraserStore, EventStore, Filter, QueryOptions, QueryStart, Seq, Start,
 };
-use gotoes_testkit::ManualClock;
+use gotoes_testkit::{ManualClock, ready_now};
 use rusqlite::Connection;
 
-use crate::fixture_tests::{Blocking, Now, quote, scope, seq, stored_ids};
+use crate::fixture_tests::{Blocking, quote, scope, seq, stored_ids};
 use crate::{Error, OpenError, OpenOptions, SqliteStore};
 use temp_path::TempPath;
 
@@ -28,8 +28,8 @@ fn seeded(seed: i64) -> SqliteStore {
 /// Where a historical read with `start` reports it starts.
 fn reported_start(store: &SqliteStore, start: Start) -> Option<Seq> {
     let options = QueryOptions::default().with_start(start);
-    let mut stream = store.query_events(Vec::new(), options).now();
-    stream.start_after().now().expect("a start")
+    let mut stream = ready_now(store.query_events(Vec::new(), options));
+    ready_now(stream.start_after()).expect("a start")
 }
 
 #[test]
@@ -65,9 +65,9 @@ fn given_a_seeded_store_then_sequences_up_to_the_seed_read_as_erased() {
             Err(Error::EventNotFound(_))
         ));
     }
-    assert_eq!(store.wait_for_sequence(seq(120)).now(), Ok(()));
+    assert_eq!(ready_now(store.wait_for_sequence(seq(120))), Ok(()));
     assert_eq!(
-        store.wait_for_sequence(seq(121)).now(),
+        ready_now(store.wait_for_sequence(seq(121))),
         Err(Error::SequenceNotAvailable { seq: seq(121) })
     );
 }
@@ -101,9 +101,7 @@ fn given_a_seeded_store_then_now_and_an_empty_latest_n_start_after_the_highest_g
     store
         .add_event_now(quote("quote-1", "acme"))
         .expect("appended");
-    store
-        .erase_aggregate_events(&scope("default", "quotes", "delivery", "delivery-1"))
-        .now()
+    ready_now(store.erase_aggregate_events(&scope("default", "quotes", "delivery", "delivery-1")))
         .expect("erased");
     assert_eq!(reported_start(&store, Start::Now), Some(seq(121)));
     assert_eq!(reported_start(&store, latest), Some(seq(121)));
@@ -146,7 +144,7 @@ fn given_a_file_when_opened_again_then_its_events_are_kept_and_sequences_go_on()
             .add_event_now(quote("quote-2", "swift"))
             .expect("appended");
         let delivery = scope("default", "quotes", "delivery", "delivery-1");
-        assert_eq!(store.erase_aggregate_events(&delivery).now(), Ok(2));
+        assert_eq!(ready_now(store.erase_aggregate_events(&delivery)), Ok(2));
     }
     let store = SqliteStore::open(&path.0).expect("the file again");
 

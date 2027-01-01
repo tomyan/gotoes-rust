@@ -6,8 +6,7 @@
 //! fixture re-exports its names beside its own store's (`Store` and the
 //! rest of the fixture interface), which this file reaches as `super::`.
 
-use std::future::Future;
-use std::pin::{Pin, pin};
+use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
 use futures_core::Stream;
@@ -15,6 +14,7 @@ use gotoes::{
     Clock, EraseScope, EraserStore, Event, EventParams, EventSeqRef, EventStore, Filter, Payload,
     QueryOptions, Seq, StreamEvent,
 };
+use gotoes_testkit::ready_now;
 use serde::Serialize;
 
 use super::Store;
@@ -116,24 +116,6 @@ pub(crate) fn scope(
     EraseScope::new(owner, namespace, aggregate_type, aggregate_id).expect("a scope")
 }
 
-/// A future polled once, for the memory store's futures, which complete
-/// the first time they are polled. A future that is pending fails the
-/// test.
-pub(crate) trait Now: Future + Sized {
-    fn now(self) -> Self::Output {
-        let mut future = pin!(self);
-        match future
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-        {
-            Poll::Ready(output) => output,
-            Poll::Pending => panic!("the store's future waited"),
-        }
-    }
-}
-
-impl<F: Future> Now for F {}
-
 /// `stream` polled once: `Pending` when it is waiting.
 pub(crate) fn ready<C: Clock>(
     stream: &mut QueryStream<C>,
@@ -163,18 +145,18 @@ impl<C: Clock + 'static> Blocking for Store<C> {
         &self,
         params: EventParams<P>,
     ) -> Result<Seq, Error> {
-        self.add_event(params).now()
+        ready_now(self.add_event(params))
     }
 
     fn add_batch_now<P: Payload + Send + 'static>(
         &self,
         events: impl IntoIterator<Item = EventParams<P>>,
     ) -> Result<Vec<Seq>, Error> {
-        self.add_event_batch(events.into_iter().collect()).now()
+        ready_now(self.add_event_batch(events.into_iter().collect()))
     }
 
     fn read_events(&self, filters: &[Filter], options: &QueryOptions) -> Result<Vec<Event>, Error> {
-        let mut stream = self.query_events(filters.to_vec(), options.clone()).now();
+        let mut stream = ready_now(self.query_events(filters.to_vec(), options.clone()));
         let mut events = Vec::new();
         loop {
             match ready(&mut stream) {
@@ -186,13 +168,11 @@ impl<C: Clock + 'static> Blocking for Store<C> {
     }
 
     fn event_by_seq_now(&self, seq: Seq) -> Result<Event, Error> {
-        self.event_by_seq(seq).now()
+        ready_now(self.event_by_seq(seq))
     }
 
     fn erase_now(&self, scope: &EraseScope) -> u64 {
-        self.erase_aggregate_events(scope)
-            .now()
-            .expect("an erasure")
+        ready_now(self.erase_aggregate_events(scope)).expect("an erasure")
     }
 }
 
@@ -244,7 +224,7 @@ pub(crate) fn live_from<C: Clock + 'static>(
     let options = QueryOptions::default()
         .with_start(start)
         .with_delivery(gotoes::Delivery::Live);
-    store.query_events(filters, options).now()
+    ready_now(store.query_events(filters, options))
 }
 
 /// A started store on the system clock, which the test closes when it

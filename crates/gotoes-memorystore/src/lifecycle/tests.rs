@@ -11,14 +11,15 @@ use gotoes::{
     Clock, ErasureConfig, EventParams, EventStore, HealthReporter, HealthState, Seq, Start,
     StoreError, StoreErrorKind,
 };
+use gotoes_testkit::ready_now;
 use time::macros::datetime;
 
 use gotoes::expired_erasure;
 
-use crate::fixture_tests::{
-    Now, live_from, next, ordering, quote_received, ready, seq, started, stored_ids,
-};
 use crate::fixture_tests::{STORE_PREFIX, Store, subscriber_count};
+use crate::fixture_tests::{
+    live_from, next, ordering, quote_received, ready, seq, started, stored_ids,
+};
 use crate::{Error, StartError};
 use gotoes_testkit::ManualClock;
 
@@ -72,16 +73,16 @@ fn append_expiring<C: Clock + 'static>(
     id: &str,
     expires_at: time::OffsetDateTime,
 ) -> Seq {
-    store
-        .add_event(
+    ready_now(
+        store.add_event(
             EventParams::new("fact", id, quote_received("acme", id))
                 .with_owner("o")
                 .with_namespace("n")
                 .with_id(id)
                 .with_erasure(ErasureConfig::at(expires_at)),
-        )
-        .now()
-        .expect("appended")
+        ),
+    )
+    .expect("appended")
 }
 
 /// Lets the erasure loop's task run on the current-thread runtime.

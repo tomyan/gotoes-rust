@@ -9,8 +9,9 @@ use std::task::Poll;
 
 use futures_core::FusedStream;
 use gotoes::{Clock, Delivery, EventParams, EventStore, QueryOptions, QueryStart, Seq, Start};
+use gotoes_testkit::ready_now;
 
-use crate::fixture_tests::{Blocking, Now, ids, quote_received, ready, seq, started};
+use crate::fixture_tests::{Blocking, ids, quote_received, ready, seq, started};
 use crate::fixture_tests::{Store, subscriber_count};
 
 fn count(value: u32) -> NonZeroU32 {
@@ -122,9 +123,7 @@ async fn given_a_live_read_with_a_limit_then_it_ends_after_stored_and_appended_e
     let store = started();
     append(&store, "q1", "acme");
     append(&store, "q2", "acme");
-    let mut stream = store
-        .query_events(Vec::new(), live(Start::Beginning, 3))
-        .now();
+    let mut stream = ready_now(store.query_events(Vec::new(), live(Start::Beginning, 3)));
     assert_eq!(next_id(&mut stream).as_deref(), Some("q1"));
     assert_eq!(next_id(&mut stream).as_deref(), Some("q2"));
     assert!(ready(&mut stream).is_pending(), "the third is not appended");
@@ -142,7 +141,7 @@ async fn given_a_live_read_with_a_limit_then_it_ends_after_stored_and_appended_e
 async fn given_a_live_read_from_now_with_a_limit_then_it_counts_appended_events_only() {
     let store = five();
     store.start().expect("started");
-    let mut stream = store.query_events(Vec::new(), live(Start::Now, 1)).now();
+    let mut stream = ready_now(store.query_events(Vec::new(), live(Start::Now, 1)));
     assert_eq!(stream.start_after().await.expect("a start"), Some(seq(5)));
     append(&store, "q6", "acme");
     append(&store, "q7", "acme");
@@ -155,9 +154,7 @@ async fn given_a_live_read_of_latest_n_with_a_larger_limit_then_appended_events_
 {
     let store = five();
     store.start().expect("started");
-    let mut stream = store
-        .query_events(Vec::new(), live(Start::LatestN(count(2)), 3))
-        .now();
+    let mut stream = ready_now(store.query_events(Vec::new(), live(Start::LatestN(count(2)), 3)));
     assert_eq!(next_id(&mut stream).as_deref(), Some("q4"));
     assert_eq!(next_id(&mut stream).as_deref(), Some("q5"));
     assert!(ready(&mut stream).is_pending());
@@ -170,9 +167,7 @@ async fn given_a_live_read_of_latest_n_with_a_larger_limit_then_appended_events_
 async fn given_a_live_read_with_a_limit_when_the_store_closes_first_then_it_is_closed() {
     let store = five();
     store.start().expect("started");
-    let mut stream = store
-        .query_events(Vec::new(), live(Start::Beginning, 9))
-        .now();
+    let mut stream = ready_now(store.query_events(Vec::new(), live(Start::Beginning, 9)));
     assert_eq!(next_id(&mut stream).as_deref(), Some("q1"));
     store.close();
     assert!(matches!(
@@ -186,9 +181,7 @@ async fn given_a_live_read_with_a_limit_when_the_store_closes_first_then_it_is_c
 async fn given_a_live_read_with_a_limit_that_has_ended_when_the_store_closes_then_it_stays_ended() {
     let store = five();
     store.start().expect("started");
-    let mut stream = store
-        .query_events(Vec::new(), live(Start::Beginning, 1))
-        .now();
+    let mut stream = ready_now(store.query_events(Vec::new(), live(Start::Beginning, 1)));
     assert_eq!(next_id(&mut stream).as_deref(), Some("q1"));
     assert_eq!(next_id(&mut stream), None);
     store.close();
@@ -220,9 +213,7 @@ fn given_a_limit_with_at_least_then_at_least_is_still_checked_and_the_limit_appl
 async fn given_a_live_read_with_a_limit_when_closed_then_every_poll_is_closed() {
     let store = five();
     store.start().expect("started");
-    let mut stream = store
-        .query_events(Vec::new(), live(Start::Beginning, 2))
-        .now();
+    let mut stream = ready_now(store.query_events(Vec::new(), live(Start::Beginning, 2)));
     assert_eq!(next_id(&mut stream).as_deref(), Some("q1"));
     store.close();
     for _ in 0..3 {

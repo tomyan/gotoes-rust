@@ -9,12 +9,13 @@ use gotoes::{
     ConsistentSnapshotStore, EraserStore, ErasureConfig, EventParams, EventStore, Filter,
     QueryOptions, QueryStart, Start, StoreError, StoreErrorKind,
 };
+use gotoes_testkit::ready_now;
 use time::{Duration, OffsetDateTime};
 
 use crate::erasure::erase_expired_at;
 use crate::fixture_tests::{
-    Blocking, Now, QuoteReceived, integer, live_from, next, quote, quote_received, ready, scope,
-    seq, stored_ids,
+    Blocking, QuoteReceived, integer, live_from, next, quote, quote_received, ready, scope, seq,
+    stored_ids,
 };
 use crate::{Error, SqliteStore};
 
@@ -70,21 +71,15 @@ fn given_an_unreadable_row_when_read_historically_then_storage_until_it_is_mende
     let metadata = keep(&store, 2);
     spoil(&store, 2);
 
-    let mut stream = store
-        .query_events(vec![Filter::default()], QueryOptions::default())
-        .now();
+    let mut stream =
+        ready_now(store.query_events(vec![Filter::default()], QueryOptions::default()));
 
     for _ in 0..2 {
         assert!(
             matches!(ready(&mut stream), Poll::Ready(Some(Err(ref error))) if is_storage(error))
         );
     }
-    assert!(
-        stream
-            .start_after()
-            .now()
-            .is_err_and(|error| is_storage(&error))
-    );
+    assert!(ready_now(stream.start_after()).is_err_and(|error| is_storage(&error)));
     assert!(format!("{stream:?}").contains("unresolved"), "{stream:?}");
     mend(&store, 2, &metadata);
     let ids: Vec<String> = std::iter::from_fn(|| match ready(&mut stream) {
@@ -105,17 +100,12 @@ fn given_an_unreadable_row_when_a_query_is_resolved_then_its_start_is_reported_a
     let metadata = keep(&store, 1);
     spoil(&store, 1);
     let options = QueryOptions::default().with_start(Start::LatestN(std::num::NonZeroU32::MIN));
-    let mut stream = store.query_events(vec![Filter::default()], options).now();
-    assert!(
-        stream
-            .start_after()
-            .now()
-            .is_err_and(|error| is_storage(&error))
-    );
+    let mut stream = ready_now(store.query_events(vec![Filter::default()], options));
+    assert!(ready_now(stream.start_after()).is_err_and(|error| is_storage(&error)));
 
     mend(&store, 1, &metadata);
 
-    assert_eq!(stream.start_after().now(), Ok(None));
+    assert_eq!(ready_now(stream.start_after()), Ok(None));
     assert!(
         matches!(ready(&mut stream), Poll::Ready(Some(Ok(ref event))) if event.event.metadata.id == "quote-1")
     );
@@ -235,9 +225,12 @@ fn given_a_delete_refused_when_an_aggregate_is_erased_then_storage_and_none_are(
         .expect("appended");
     refuse_deleting(&store, "quote-2");
 
-    let erased = store
-        .erase_aggregate_events(&scope("default", "quotes", "delivery", "delivery-1"))
-        .now();
+    let erased = ready_now(store.erase_aggregate_events(&scope(
+        "default",
+        "quotes",
+        "delivery",
+        "delivery-1",
+    )));
 
     assert!(erased.as_ref().is_err_and(is_storage), "{erased:?}");
     assert_eq!(stored_ids(&store), ["quote-1", "quote-2"]);
@@ -332,7 +325,7 @@ fn unresolved_then_mended(store: &SqliteStore, start: Start) -> crate::QueryStre
     let metadata = keep(store, 1);
     spoil(store, 1);
     let options = QueryOptions::default().with_start(start);
-    let mut stream = store.query_events(vec![Filter::default()], options).now();
+    let mut stream = ready_now(store.query_events(vec![Filter::default()], options));
     assert!(matches!(ready(&mut stream), Poll::Ready(Some(Err(ref error))) if is_storage(error)));
     mend(store, 1, &metadata);
     stream
@@ -344,7 +337,7 @@ fn given_an_unresolved_latest_n_query_when_mended_then_its_window_is_reported_fi
     let mut stream = unresolved_then_mended(&store, Start::LatestN(std::num::NonZeroU32::MIN));
 
     assert!(
-        stream.window().now().is_ok_and(|window| window.is_some()),
+        ready_now(stream.window()).is_ok_and(|window| window.is_some()),
         "the window is reported once the query resolves"
     );
 }
@@ -355,7 +348,7 @@ fn given_an_unresolved_time_query_when_mended_then_its_start_time_is_reported_fi
     let time = OffsetDateTime::UNIX_EPOCH;
     let mut stream = unresolved_then_mended(&store, Start::Time(time));
 
-    assert_eq!(stream.start_time().now(), Ok(Some(time)));
+    assert_eq!(ready_now(stream.start_time()), Ok(Some(time)));
 }
 
 #[tokio::test]
@@ -385,7 +378,7 @@ async fn given_a_live_read_with_a_limit_then_a_storage_error_is_not_counted_agai
     let options = QueryOptions::default()
         .with_delivery(gotoes::Delivery::Live)
         .with_limit(std::num::NonZeroU32::new(2).expect("two"));
-    let mut stream = store.query_events(Vec::new(), options).now();
+    let mut stream = ready_now(store.query_events(Vec::new(), options));
     store
         .add_event_now(quote("quote-1", "acme"))
         .expect("appended");
@@ -432,7 +425,7 @@ async fn given_an_unresolved_live_query_when_the_store_is_closed_then_the_stream
             Poll::Ready(Some(Err(Error::StreamClosed)))
         ));
     }
-    assert_eq!(stream.start_after().now(), Err(Error::StreamClosed));
+    assert_eq!(ready_now(stream.start_after()), Err(Error::StreamClosed));
 }
 
 /// A store with a quote for `delivery-1` at sequence 1 and one for

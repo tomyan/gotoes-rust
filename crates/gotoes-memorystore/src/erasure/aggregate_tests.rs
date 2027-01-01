@@ -4,11 +4,12 @@ use gotoes::{
     EraseScope, EraseScopeError, EraserStore, EventParams, Filter, Owners, Payload, QueryOptions,
     Seq,
 };
+use gotoes_testkit::ready_now;
 use serde::Serialize;
 
 use crate::Error;
 use crate::fixture_tests::Store;
-use crate::fixture_tests::{Blocking, Now, stored_ids, stored_keys};
+use crate::fixture_tests::{Blocking, stored_ids, stored_keys};
 
 /// Go's `EraseFactEvent`.
 #[derive(Serialize)]
@@ -67,9 +68,7 @@ fn scope<'a>(
 
 /// Erases the aggregate `at` names.
 fn erase(store: &Store, at: Parts<'_>) -> Result<u64, Error> {
-    store
-        .erase_aggregate_events(&at.scope().expect("a scope"))
-        .now()
+    ready_now(store.erase_aggregate_events(&at.scope().expect("a scope")))
 }
 
 /// Go's `appendEraseEvent`.
