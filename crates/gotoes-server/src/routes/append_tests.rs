@@ -42,9 +42,12 @@ async fn given_an_event_when_appended_then_the_answer_is_its_sequence_and_the_st
 #[tokio::test]
 async fn given_the_optional_fields_when_appended_then_the_store_holds_each() {
     let (store, router) = serve();
+    // The store runs on the system clock and hides an expired event, so the
+    // expiry must stay in the future: 2027-01-01 expired at midnight UTC on
+    // that day and failed this test in every run.
     let body = r#"{"owner": "carrier:acme", "namespace": "quotes", "aggregate_type": "delivery",
         "aggregate_id": "delivery-1", "schema_type": "quote_received_v1", "data": [1, 2],
-        "erasure": {"expires_at": "2027-01-01T01:00:00+01:00"}}"#;
+        "erasure": {"expires_at": "2099-01-01T01:00:00+01:00"}}"#;
 
     let answer = post(&router, "/v1/events", body).await;
 
@@ -62,7 +65,7 @@ async fn given_the_optional_fields_when_appended_then_the_store_holds_each() {
         .metadata
         .erasure
         .and_then(|erasure| erasure.expires_at);
-    assert_eq!(expires, Some(time::macros::datetime!(2027-01-01 00:00 UTC)));
+    assert_eq!(expires, Some(time::macros::datetime!(2099-01-01 00:00 UTC)));
 }
 
 // Go: TestMemoryStore_Idempotency, with the protocol's answer (S4): an
