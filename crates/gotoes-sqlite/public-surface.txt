@@ -1,3 +1,4 @@
+src/error/local.rs: impl Error {
 src/error.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error.rs: #[non_exhaustive]
 src/error.rs: pub enum Error {
