@@ -1,7 +1,7 @@
-Commit: 5aa48e06b358cabff2151fe0c645ab4a8d71bedc
+Commit: d0337a0c32676c6ffe6a698dbdce3a682dc23553
 Verdict: pass
 
-Fidelity review of slice DO4 (diff `origin/main..5aa48e06`).
+Fidelity review of slice DO4 (diff `origin/main..d0337a0c`). Confirm pass: first round passed at 5aa48e06.
 
 Go source: there is no Go checkout under /home/user, and `gh api` cannot read the contents of gotoesdev/gotoes (403, repository not enabled for this session). GitHub code search worked and returned fragments, but only from the default branch, not from reference `8fb72a1`. The findings below rest on those fragments: `postgresstore/health_evaluate.go` (`erasureOverdueAlerting`), `health_inputs.go` (`recordErasureRun`), `shared_reader_erasure.go`, `reader_error.go`, `STORE_HEALTH_PLAN.md` 2.3.4, `memorystore/erase_expired_test.go`, `postgresstore/erasure_test.go` and `erasure_run_test.go`.
 
@@ -32,3 +32,13 @@ Checked in a scratch worktree (`CARGO_TARGET_DIR` of its own, `CARGO_BUILD_JOBS=
 ## Findings
 
 Nothing missing, nothing weakened, and no Rust assertion without support. The only limit on this review is the one stated above: the Go source was read from default-branch search fragments, not from `8fb72a1`.
+
+## Confirm pass at d0337a0c (changes since 5aa48e06, `reviews/` excluded)
+
+- The three tests at the latest time moved from `store/run_tests.rs` to `store/run_tests/limit_tests.rs`. Their bodies are identical to those at 5aa48e06 (compared line by line, leading whitespace ignored), so nothing is weakened.
+- Two native tests are added for adversary variant A5: `alarm/calls_tests.rs` `given_the_alarm_at_the_latest_time_then_an_earlier_ask_still_after_it_makes_no_call` and `limit_tests.rs` `given_the_alarm_at_the_latest_time_and_an_earlier_own_alarm_when_a_quote_past_it_asks_then_the_own_is_kept`. Both are marked "Not in Go" and rest on decision 116 and TIDY "2027-01-01, slice DO4" entry 4 (the clamp is applied before the state decides). No Go test covers this and none contradicts it.
+- `MAPPING.md` and `TIDY.md`: the wording changed, with no test or behaviour claim that bears on fidelity.
+- gotoes-sqlite: no change (`git diff 5aa48e06..d0337a0c -- crates/gotoes-sqlite` is empty), so the findings above still hold.
+- In a scratch worktree at d0337a0c (its own target directory, `CARGO_BUILD_JOBS=4`, under a timeout; since removed), `cargo test -p gotoes-durableobject --lib latest` passes 12 tests.
+
+Verdict unchanged: nothing missing or weakened.

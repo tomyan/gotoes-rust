@@ -1,7 +1,86 @@
-Commit: 5aa48e06b358cabff2151fe0c645ab4a8d71bedc
-Verdict: fail
+Commit: d0337a0c32676c6ffe6a698dbdce3a682dc23553
+Verdict: capped
 
-# Slice DO4, test adversary, round 1
+# Slice DO4, test adversary, round 2 (the last)
+
+Reviewed at d0337a0c in a scratch worktree with its own target directories
+(`CARGO_BUILD_JOBS=4`). Nothing in the library changed after round 1 (the
+diff `5aa48e06..d0337a0c` adds two tests, moves the tests at the latest
+time to `store/run_tests/limit_tests.rs`, and changes docs). Every round 1
+variant was run again against `timeout 600 cargo nextest run -p
+gotoes-durableobject` (112 tests, all pass at the commit).
+
+## Round 2 results
+
+| # | Wrong implementation | Refused by | Class if passed |
+|---|---|---|---|
+| A1 to A4, A6, A6b, A7, A8, A10 to A13 | as in round 1 | the same tests as in round 1, now also the new ones where they apply | |
+| A5 | the clamp at the storage call only (round 1's survivor) | `alarm::calls_tests::given_the_alarm_at_the_latest_time_then_an_earlier_ask_still_after_it_makes_no_call`, `store::run_tests::limit_tests::given_the_alarm_at_the_latest_time_and_an_earlier_own_alarm_when_a_quote_past_it_asks_then_the_own_is_kept` | |
+| A14 | the clamp at the storage call, with the state recording the clamped time that was set (A5 fixed at the set only) | **none** (native and workers) | **(b)** |
+
+### A14 (b): the clamp at the storage call, recording the clamped set
+
+```diff
+--- a/crates/gotoes-durableobject/src/alarm.rs
++++ b/crates/gotoes-durableobject/src/alarm.rs
+     pub(crate) async fn ask(&self, at: i64) -> Result<(), Error> {
+-        let at = settable(at);
+         let call = self.state().ask(at);
+     pub(crate) async fn rearm(&self, next: Option<i64>) -> Result<(), Error> {
+-        let next = next.map(settable);
+         let call = self.state().rearm(next);
+         if let Call::Set { at, reads } = call {
+-            self.storage.set(at).await?;
+-            self.state().set(at, reads);
++            self.storage.set(settable(at)).await?;
++            self.state().set(settable(at), reads);
+```
+
+This is the obvious way to fix A5 without moving the clamp, and every native
+test and workers check passes with it. At the upper end it behaves like the
+commit. At the lower end the state keeps the unclamped time asked for (for
+example -300 000 ms) while the alarm it knows to be set is 1 ms. So every
+later append, whatever its expiry, finds the known alarm later than the time
+asked for and calls `setAlarm(1)` again, until a `run_alarm` resets the
+times asked for. This breaks the rule in `calls_tests` that a set is made
+only when the alarm known to be set is later. If the alarm has fired and the
+handler has not yet run, the extra set also starts a further `alarm()`
+invocation. The alarm only ever moves earlier, so no application alarm is
+overwritten with a later time. I confirmed it with a probe written only in
+the scratch worktree. It passes at d0337a0c and fails under A14:
+
+```rust
+let (alarm, fake) = alarm();
+let mut first = pin!(alarm.ask(-300_000));
+assert!(poll(first.as_mut()).is_pending());
+fake.answer(0, Ok(None));
+assert!(poll(first.as_mut()).is_pending());
+fake.answer(1, Ok(None));
+assert_eq!(poll(first.as_mut()), Poll::Ready(Ok(())));
+let mut later = pin!(alarm.ask(5_000));
+assert_eq!(poll(later.as_mut()), Poll::Ready(Ok(())));
+assert_eq!(fake.made(), [Called::Get, Called::Set(EARLIEST)]);
+```
+
+Class (b): an author could write it without meaning to, but it shows only
+after an append whose alarm time is before 1970 (an expiry before
+1969-12-31 plus the margin), which no realistic application sends, and then
+only as extra `setAlarm(1)` calls. The existing
+`given_an_ask_before_the_earliest_time_…` makes one ask only.
+
+Test that would refuse it: in `alarm/calls_tests.rs`, after an ask before
+the earliest time has set the alarm at `EARLIEST`, a later ask (for example
+`ask(5_000)`) makes no call.
+
+## Class (c) variants that passed (both rounds)
+
+None.
+
+## Variants whose only fault is a bound beyond the sizes tested
+
+None.
+
+# Round 1 (at 5aa48e06b358cabff2151fe0c645ab4a8d71bedc, verdict fail)
 
 Reviewed in a scratch worktree at 5aa48e06 with its own target directories
 (`CARGO_BUILD_JOBS=4`). Each variant was run against
@@ -14,7 +93,7 @@ commit). The SQ3 survivor was run against `cargo nextest run -p gotoes-sqlite`.
 One variant of class (b) survives: A5, the clamp made at the storage call
 only, so that what the store knows of the alarm keeps the unclamped time.
 
-## Variants
+### Variants
 
 | # | Wrong implementation | Refused by | Class if passed |
 |---|---|---|---|
@@ -45,9 +124,9 @@ The changed `alarm-refused` check still refuses DO3's V25 and N11 now that
 it runs on the `UNALARMED` class, and `alarm-late` is the only test that
 refuses A9 (no native test appends an event past 2262 and reads the alarm).
 
-## The survivor
+### The survivor (refused in round 2)
 
-### A5 (b): the clamp at the storage call only
+#### A5 (b): the clamp at the storage call only
 
 ```diff
 --- a/crates/gotoes-durableobject/src/alarm.rs
@@ -117,10 +196,14 @@ Tests needed (either one refuses it):
    the fake) is kept when an append of a quote expiring in 3000 asks:
    `set.at()` stays `Some(LATEST - 1000)`.
 
-## Class (c) variants that passed
+# Entries for TIDY.md
 
-None.
-
-## Variants whose only fault is a bound beyond the sizes tested
-
-None.
+- **A14, class (b)** (`reviews/DO4/adversary.md`, round 2): the clamp can
+  be made at the storage call, with the state recording the clamped time
+  that was set (`self.storage.set(settable(at))`,
+  `self.state().set(settable(at), reads)`, no clamp in `ask` or `rearm`).
+  Every test still passes. After an append whose alarm time is before 1970,
+  each later append calls `setAlarm(1)` again until the next `run_alarm`.
+  Test that would refuse it: in `alarm/calls_tests.rs`, after an ask before
+  the earliest time has set the alarm at `EARLIEST`, a later ask (for example
+  `ask(5_000)`) makes no call.

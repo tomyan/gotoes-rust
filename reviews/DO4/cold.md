@@ -1,23 +1,42 @@
-Commit: 5aa48e06b358cabff2151fe0c645ab4a8d71bedc
-Verdict: fail
+Commit: d0337a0c32676c6ffe6a698dbdce3a682dc23553
+Verdict: pass
 
-Cold review of slice DO4 (`git diff origin/main..5aa48e06`). There is no Go code for this slice: Go has no Durable Object store, and the reference given is `8fb72a1`. The workerd source used is `toKjDate` in `src/workerd/jsg/value.h` and `DurableObjectStorageOperations::setAlarm`/`getAlarm` in `src/workerd/api/actor-state.c++`, at workerd v1.20261217.1. `package-lock.json` pins that version, and `node_modules/workerd` holds it.
+Confirm pass of the cold review of slice DO4. The first round failed at 5aa48e06b358cabff2151fe0c645ab4a8d71bedc with one finding. The fixes are `git diff 5aa48e06..d0337a0c`. They touch `MAPPING.md` (the `run_alarm` row), `TIDY.md` (DO4 entry 2 and new entry 5), `alarm/calls_tests.rs` (one test), and `store/run_tests.rs`, whose three tests at the latest time moved unchanged to the new `store/run_tests/limit_tests.rs`, with one new test added there. The records of the first-round reviews are also added under `reviews/DO4/`. No library code changed.
 
-## Findings
+## Earlier finding
 
-1. **A statement about workerd after 2262 that the source does not support.** See `MAPPING.md` line 436 (the `run_alarm` row: "Once the clock is past the latest time (in 2262), an alarm set there is in the past, so workerd fires it at once, and each run sets it again: a continuous loop ...") and `TIDY.md` line 2126 (DO4 new entry 2: "Once the clock is past it, the alarm set there is in the past, workerd fires it at once, and each `run_alarm` sets it again").
+1. **Fixed.** This was the claim that workerd would fire an alarm at the latest time at once and loop once its clock passed that time. `MAPPING.md` line 436 (the `run_alarm` row) and `TIDY.md` DO4 entry 2 now say what the source supports:
+   - workerd keeps its own time in the same signed 64-bit count of nanoseconds;
+   - `setAlarm` multiplies `dateNow()` into it unchecked (`actor-state.c++` line 497);
+   - so workerd's clock cannot pass the latest time either, and what it does at that point is not known and has not been measured;
+   - the store keeps setting the latest time, and no later time can be set.
 
-   workerd holds its own time in the same type as the alarm: `kj::Date`, signed 64-bit nanoseconds since 1970. So its clock cannot reach a time past the latest alarm time without overflowing. In `setAlarm`, `kj::Date dateNowKjDate = static_cast<int64_t>(dateNow()) * kj::MILLISECONDS + kj::UNIX_EPOCH;` (`actor-state.c++`, line 497) multiplies without a check. Past 9 223 372 036 854 ms that product overflows `int64_t`, so the `kj::max(scheduledTime, dateNowKjDate)` on line 500 no longer compares with the real time. Whether the alarm scheduler then fires the alarm at once, never, or in some other way cannot be read from the source, and nobody has measured it.
+   The claim of a loop is gone from both texts. Entry 2 records the earlier wording, and entry 5 records the first round.
 
-   The store's own part is correct: it keeps setting the latest time while the next erasable time is after it, and no later time can be set. What workerd does with that time is not known. Both texts state it as fact, in a record meant for the founder. Fix: say that workerd's own time cannot pass the latest time either, so what it does then is not known. The rest of both texts stands. `skills/gotoes/SKILL.md` makes no such claim.
+   TIDY entry 2 also adds: "An event whose expiry is after the limit ... is therefore never erased on Workers while workerd's time is so limited." That holds: such an event's erasable time is after the last time workerd can represent.
 
-## Checked and found correct
+## The fixes for the adversary's A5
 
-- **The limit.** `toKjDate` requires `millis * 1e6 < (double)INT64_MAX`, computed in doubles. 9 223 372 036 854 ms gives 9.223372036854e18, below 2^63, so workerd takes it. The next millisecond gives 9.223372036855e18, above 2^63, so workerd refuses it. `setAlarm` refuses a time at or before the epoch (line 472) and replaces a time in the past with its own time (lines 492 to 500). `alarm.rs` names both sources, and `LATEST` and `EARLIEST` match them. The workers check `alarm-limits` confirms both limits in workerd (deep log lines 148 to 151).
-- **The clamp.** `settable` (`alarm.rs`) is applied in `Alarm::ask` and `Alarm::rearm`, before the state decides. It therefore covers the append's alarm, `run_alarm`'s next time and the retry (`retry_at`, through `rearm`). `State::decide` only sets `min(asked, read)`. `asked` is clamped, and `read` is a time workerd has already taken, so every `ObjectStorage::set` call is between 1 and `LATEST`. The `cast_precision_loss` expect in `storage.rs` has a true reason (9.2e12 < 2^53). "Only ever move earlier" is unchanged (`set <= at`). `run_alarm` still returns the unclamped next erasable time, as the row says.
-- **The firing at the limit.** The native tests in `store/run_tests.rs` run at `LATEST` with a quote due 10 minutes before it and one expiring in 9999: only the due quote is erased, and the alarm is set at `LATEST` again. An earlier test moves the alarm forward from a due time to `LATEST`. The fake storage refuses times outside 1..=LATEST, as workerd does. The workers checks `alarm-late` and `alarm-stepped` check the same in workerd.
-- **V25 and N11 are still refused.** I built each variant in a scratch worktree with its own target directory and ran the workers stage. V25 (a refused `setAlarm` ignored in `storage.rs`) fails with "FAILED: alarm-refused on UNALARMED/alarm-refused (500): the append whose alarm is refused gave Ok(Seq(1))". N11 (`let _ = self.alarm.ask(at).await;` in `traits.rs`) fails the same check the same way. `getAlarm` has no handler check (lines 290 and 291), so on the `Unalarmed` class the refusal comes from `setAlarm`'s `assertCanSetAlarm` (line 483), as the check needs.
-- **SQ3 item 11.** With the survivor applied (`.ok().filter(|age| !age.is_zero())` in `lifecycle.rs`), both new tests in `gotoes-sqlite/src/health/tests.rs` fail and the other 17 health tests pass. The library code is unchanged.
-- **Public API and lints.** The slice adds no public item: `LATEST`, `EARLIEST` and `settable` are `pub(crate)`. It adds no new `#[expect]`; the one whose reason text changed still has a true reason.
-- **Gate.** The deep gate passed at this commit with exit 0 (`deep1.log`: workers stage, then mutation gate, 5 of 5 mutants caught). I did not run it again.
-- **The clamp at 1 ms.** Decision 116 names only the latest time. The lead decided the early end under decision 112, not the founder. This is recorded for the founder in `TIDY.md` (DO4 new entry 1) and in the approved row, so it is not reported here as a finding.
+A5 (`reviews/DO4/adversary.md`) moves the clamp from `ask` and `rearm` to the storage call only. I applied it as written in a scratch worktree with its own target directory and ran `cargo test -p gotoes-durableobject --lib`. Exactly the two new tests fail, and the other 110 pass:
+- `alarm::calls_tests::given_the_alarm_at_the_latest_time_then_an_earlier_ask_still_after_it_makes_no_call`;
+- `store::run_tests::limit_tests::given_the_alarm_at_the_latest_time_and_an_earlier_own_alarm_when_a_quote_past_it_asks_then_the_own_is_kept`.
+
+Without A5, all 112 pass. The second test follows the sequence A5 breaks:
+1. a run leaves the alarm at `LATEST`;
+2. the application sets an earlier alarm of its own;
+3. a quote whose alarm is past `LATEST` asks for the alarm.
+
+The application's alarm is kept. Each test's comment names A5 and says what it checks. The moved tests are byte for byte the ones I checked in the first round. `run_tests.rs` is now 425 lines.
+
+## Still holds from the first round
+
+- **Limits and clamp.** The limits (9 223 372 036 854 ms and 1 ms) and the sources named for them are correct. The clamp is in `ask` and `rearm` before the state decides. Every time set on storage is within the limits, so the `cast_precision_loss` expect has a true reason.
+- **Alarm rules.** The store only moves the alarm earlier, and `run_alarm` returns the unclamped next erasable time.
+- **Public API and lints.** No public item is added, and no `#[expect]` is added.
+- **V25 and N11.** Both are still refused by `alarm-refused` on the `UNALARMED` class. I ran each variant in the workers stage in round 1. The test Worker has not changed since then.
+- **SQ3 item 11.** The survivor is still refused by the two new health tests, which are unchanged.
+- **The clamp at 1 ms.** It is the lead's decision under decision 112 and is recorded for the founder in TIDY DO4 entry 1. It is noted here, not raised as a finding.
+
+## Gate
+
+The deep gate passed at d0337a0c with exit 0 (`/tmp/claude-0/s/082182167494/scratchpad/deep2.log`: mutation gate 5 of 5 caught). I did not run it again.
