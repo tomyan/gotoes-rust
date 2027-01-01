@@ -24,6 +24,13 @@ additional_cargo_test_args = ["--no-fail-fast"]
 #   tests with cargo or nextest only, so it cannot run that stage (TIDY.md,
 #   "2026-12-31, slice DO2" and "2027-01-01, slice DO3").
 #
+# In the same way, gotoes-sqlite compiles Go's erasure_overdue rule and
+# texts from crates/gotoes-postgres/src/erasure_overdue.rs with #[path]
+# (factoring finding 192, slice T28): its mutants are made once, as
+# gotoes-postgres's, whose tests run the file's own tests and the
+# PostgreSQL store's tests of the rule and detail; reached through
+# gotoes-sqlite's path they would be made a second time.
+#
 # The test Worker of the workers stage (crates/gotoes-durableobject/tests/
 # worker) makes no mutants either: it is test code, a workspace member only
 # so that the lints and the dependency check cover it. It has no native
@@ -32,6 +39,7 @@ additional_cargo_test_args = ["--no-fail-fast"]
 exclude_re = [
   'gotoes-durableobject/tests/worker/',
   'gotoes-durableobject/src/\.\./',
+  'gotoes-sqlite/src/\.\./',
   'gotoes-durableobject/src/alarm/storage\.rs:.*(<impl AlarmStorage for ObjectStorage>::|scheduled -> )',
   'gotoes-durableobject/src/binding\.rs:.*(Sql::new|Sql::rows|bound -> |<impl Database for Sql>)',
   'gotoes-durableobject/src/clock\.rs:.*<impl Future for WorkersSleep>::poll',
