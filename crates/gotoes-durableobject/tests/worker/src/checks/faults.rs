@@ -1,7 +1,8 @@
 //! The store when the storage refuses part of its work: a batch whose
 //! second insert the storage refuses is rolled back whole, with the alarm
 //! already asked for before it ran; a `run_alarm` whose read fails sets
-//! the alarm one `INTERVAL` on.
+//! the alarm one `INTERVAL` on; an append whose alarm the storage refuses
+//! is refused and stores nothing.
 
 use std::time::Duration;
 
@@ -86,5 +87,44 @@ pub(crate) async fn retry(call: &Call<'_>) -> Outcome {
     sql(state, "DELETE FROM gotoes_events", Vec::new())?;
     Ok(format!(
         "run_alarm refused the damaged row ({ran:?}); the alarm set one interval on"
+    ))
+}
+
+/// An expiry whose alarm workerd refuses: `setAlarm` throws "This API
+/// doesn't support dates after 2189." (workerd under wrangler 4.177.0,
+/// slice T26).
+const PAST_2189: time::OffsetDateTime = time::macros::datetime!(9999-12-31 23:50 UTC);
+
+/// An append of an event expiring at [`PAST_2189`], whose alarm the
+/// storage refuses: the append is `Error::Storage` with the storage's
+/// text, nothing is stored and no alarm is set; the store then reads the
+/// alarm again, and the next append is given 1. The only way found to
+/// make workerd refuse `setAlarm` (`TIDY.md`, "2027-01-01, slice T26":
+/// V25 and N11 of `reviews/DO3/adversary.md`). Whether an expiry past 2189
+/// should be refused on Durable Objects is the founder's (same entry).
+pub(crate) async fn alarm_refused(call: &Call<'_>) -> Outcome {
+    let (state, store) = (call.state, call.store);
+    let params = quote("delivery-1", "quote-1", "acme", "12.50");
+    let refused = store
+        .add_event(params.with_erasure(ErasureConfig::at(PAST_2189)))
+        .await;
+    ensure(
+        matches!(&refused, Err(Error::Storage { detail }) if detail.contains("dates after 2189")),
+        || format!("the append whose alarm is refused gave {refused:?}"),
+    )?;
+    same(
+        read(store, Vec::new(), QueryOptions::default()).await?,
+        vec![],
+        "the events stored",
+    )?;
+    same(counter(state)?, (0, None), "the counter and seed")?;
+    same(alarm(state).await?, None, "the alarm")?;
+    same(
+        add(store, quote("delivery-1", "quote-1", "acme", "12.50")).await?,
+        1,
+        "the next sequence",
+    )?;
+    Ok(format!(
+        "the append whose alarm the storage refused gave {refused:?} and stored nothing"
     ))
 }
