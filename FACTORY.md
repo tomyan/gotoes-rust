@@ -24,13 +24,13 @@ One script, three levels, cheapest checks first, stopping at the first failure. 
 
 | Level | Runs | When | Budget |
 |---|---|---|---|
-| `scripts/check fast` | format, structure, lints, tests | pre-commit hook; CI job `fast` | under 20 s warm; 3 s measured at slice A4 |
+| `scripts/check fast` | format, structure, lints, tests | pre-commit hook; CI job `fast` | enforced: the test run, 30 s once the tests are built (`scripts/check`, `run_tests`); target: under 20 s warm, not enforced and not met (below). Measured warm at slice T28 (2027-01-01): 29 s, of which the test stage 20 s (nextest 18.8 s) |
 | `scripts/check full` | fast, doc tests, docs, dependency check, `gotoes`, `gotoes-localstore` and `gotoes-durableobject` built and linted for wasm32, the Durable Object store's checks in workerd | before asking for review | under 60 s warm |
 | `scripts/check deep` | full, commit rules, mutation gate | pre-push hook; CI job `deep`; `merge-slice` | minutes, grows with the diff |
 
 `scripts/install-hooks` installs the hooks, once per clone.
 
-The budgets are targets, not yet measured against a workspace of real size. When the fast gate passes 20 s on the development machine, that is a defect to fix (split a crate, speed a test) before more slices are added.
+`scripts/check` enforces one time limit at the `fast` level: the test run has 30 s after the build (`timeout --foreground 30`), the budget under "Tests" below; format, structure and lints have none, and neither has the level as a whole. The other figures in the table are targets. The fast gate's target of 20 s warm dates from slice A4, when the gate took 3 s on a workspace of one crate; the test run alone has since taken more: 19.3 s to 23.3 s in slice T27's runs and 17.0 s to 17.8 s in the sixteenth factoring review's (nextest's summary times; "Tests" below), and the whole level 29 s warm at slice T28 (format 1 s, structure 8 s, lints 0 s with nothing to rebuild, the test stage 20 s). So every fast run passes the target, and the rule that a run past 20 s is a defect to fix before more slices are added is not applied; the test run's 30 s, measured again at each factoring review, is what the gate holds to. Replacing the 20 s target with another figure is a raised limit, recorded under "Raising a limit" when it is decided (factoring finding 203; `TIDY.md`, "2027-01-01, factoring review aff4712", entry 13).
 
 The CI job `deep` has a time limit of 60 minutes (30 until slice E3, 2026-12-05). On E3's head 8e86c8a the mutation gate had 252 mutants in `gotoes-postgres`, whose tests start a PostgreSQL cluster; the gate runs half as many jobs as there are processors, two on a four-processor machine. GitHub cancelled the CI job at 30 minutes with the gate still running; on the development machine one run was still in the gate at 55 minutes while other work ran, and the run that landed E3 took 27 minutes in the gate. The limit stops a hung run; it does not judge the slice, so raising it loosens no check. Whether to split slices with diffs this size, or to run the gate on more jobs, is open.
 
