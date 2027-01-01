@@ -72,6 +72,18 @@ opt-level = 1
 [profile.dev.package.gotoes]
 opt-level = 1
 
+# gotoes-localstore and gotoes-sqlite at opt-level 1 too (slice T27,
+# 2027-01-01): the SQLite store's test of eight readers of 10,000 events,
+# which is bound by the store's own reads, went from 4.3 s to 2.4 s alone,
+# and the crate's test time from 14.2 s to 10.9 s; CI once killed that test
+# at nextest's 10 s. A first build takes about 23 s more, a rebuild after a
+# change about as long as before.
+[profile.dev.package.gotoes-localstore]
+opt-level = 1
+
+[profile.dev.package.gotoes-sqlite]
+opt-level = 1
+
 # The mutation gate's builds (scripts/mutation-gate, --profile mutants): the
 # dev profile without debug information, which made the gate about 12% faster
 # on slice E8's mutants (440 s to 389 s for one sixth of them, 2026-12-10).

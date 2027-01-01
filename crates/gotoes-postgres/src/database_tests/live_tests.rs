@@ -3,6 +3,7 @@
 //! above each names the Go test it was ported from, or says that it has
 //! none. Go's contract suites run on the store in `kit_tests.rs`.
 
+mod back_offs_tests;
 mod checkpoint_report_tests;
 mod close_tests;
 mod deferred_start_tests;
@@ -42,6 +43,7 @@ use super::{
     poll_next, pool,
 };
 use crate::{Error, Store, StoreStream, TableName, Warning};
+use back_offs_tests::after_back_offs;
 
 /// How long a live read that must deliver may take: the reader wakes on
 /// the append's notification in milliseconds here, or on its 100 ms poll,

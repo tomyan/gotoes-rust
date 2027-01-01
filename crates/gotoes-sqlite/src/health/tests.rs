@@ -305,9 +305,10 @@ fn held_file_store(
 }
 
 /// Deletes every event of `store`, as another writer would, and takes the
-/// file's write lock on another connection, so that the next run fails
-/// (it waits the 1 s busy timeout) and then measures no event due. The
-/// lock is held until the connection returned is dropped.
+/// file's write lock on another connection, and sets the store's
+/// connection to wait for no lock (slice T27), so that the next run fails
+/// at once and then measures no event due. The lock is held until the
+/// connection returned is dropped.
 fn nothing_due_and_locked(
     store: &SqliteStore<ManualClock>,
     path: &crate::open::tests::temp_path::TempPath,
@@ -320,14 +321,20 @@ fn nothing_due_and_locked(
     other
         .execute_batch("BEGIN IMMEDIATE")
         .expect("the write lock");
+    store
+        .database()
+        .busy_timeout(Duration::ZERO)
+        .expect("the store's connection waits for no lock");
     other
 }
 
 // Go: `TestHealth_GivenErasureOverdue_WhenAnotherStoreErasesAndTheNextRunIsRefused_ThenErasureIsNoLongerOverdueAndTheRefusalHolds`
 // (`health_erasure_test.go`): a failed run that finds nothing due measures
 // zero, and clears the condition. Here the row is deleted on the file, and
-// the run fails because another connection holds the write lock past the
-// busy timeout (the run waits 1 s).
+// the run fails because another connection holds the write lock. The
+// test sets the store's connection to wait for no lock, so that the run
+// fails at once where the store's own busy timeout would wait 1 s first;
+// the run fails in the same way either way (slice T27).
 #[test]
 fn given_erasure_overdue_when_a_failed_run_finds_nothing_due_then_it_clears_at_that_run() {
     let clock = ManualClock::default();

@@ -378,22 +378,8 @@ async fn given_a_store_refused_at_start_when_a_fill_is_accepted_later_then_the_s
     let held = crate::database_tests::read_tests::hold(&table.table, "rolled-back", "held").await;
     table.append("above-the-hole").await;
     held.rollback().await;
-    let mut seen = 0;
-    let cleared = super::polled(|| {
-        let failures = reporting.failures.all();
-        if let Some(last) = failures.get(seen..).and_then(<[_]>::last)
-            && let crate::Next::RetryIn(delay) = last.next
-        {
-            reporting.clock.advance(delay);
-        }
-        seen = failures.len();
-        is_ok(&reporting).then_some(())
-    });
-    assert!(
-        cleared.await.is_some(),
-        "{:?}",
-        reporting.store.current_health()
-    );
+    let cleared = super::after_back_offs(&reporting, || is_ok(&reporting));
+    assert!(cleared.await, "{:?}", reporting.store.current_health());
     assert_eq!(gap_markers(&table).await, 1, "the fill was accepted");
     degraded_then_ok(&reporting).await;
 }
