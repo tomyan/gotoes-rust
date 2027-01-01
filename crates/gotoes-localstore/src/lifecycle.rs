@@ -160,8 +160,8 @@ impl fmt::Debug for Lifecycle {
 /// drops the rest. Each run holds the lifecycle lock, so that `close`
 /// waits for a run in progress and no run starts once the store is
 /// closed. The loop ends when the store is closed, or at its next wake
-/// once the store is dropped. Go: `RunExpiredErasure`.
-/// `wait` is the wait for the run due at `due`, made by `start`.
+/// once the store is dropped. `wait` is the wait for the run due at
+/// `due`, made by `start`. Go: `RunExpiredErasure`.
 async fn erase_expired_every_interval<S: EraseExpired>(
     store: Weak<S>,
     mut due: Instant,
