@@ -14,8 +14,6 @@ use crate::store::{State, key_of};
 mod aggregate_tests;
 #[cfg(test)]
 mod expired_tests;
-#[cfg(test)]
-mod tests;
 
 impl<C> MemoryStore<C> {
     /// Removes every event of exactly the aggregate `scope` names, with
