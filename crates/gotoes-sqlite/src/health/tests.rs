@@ -20,7 +20,7 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 
 use crate::fixture_tests::{Blocking, quote};
-use crate::{OpenOptions, SqliteStore};
+use crate::{Error, OpenOptions, SqliteStore};
 
 mod rule_tests;
 mod text_tests;
@@ -252,6 +252,36 @@ fn given_events_due_and_not_when_the_age_is_measured_then_it_is_the_oldest_s_or_
     assert_eq!(before, Ok(Duration::ZERO));
     assert_eq!(due, Ok(Duration::from_secs(90)));
     assert_eq!(both_due, Ok(Duration::from_mins(40)), "the oldest's age");
+}
+
+// A due expiry that is not a time, in a row the store did not write, is a
+// storage error whose detail names it, as the Durable Object store's
+// alarm names it: both read it through `common::sql::earliest_expiry`
+// (factoring finding 191).
+#[test]
+fn given_a_due_expiry_that_is_not_a_time_when_the_age_is_measured_then_it_is_a_storage_error_naming_it()
+ {
+    let clock = ManualClock::default();
+    let store = failing_store(&clock);
+    let database = store.database();
+    database
+        .execute_batch("UPDATE events SET expires_nanos = 1000000000")
+        .expect("changed");
+
+    let measured = super::overdue(
+        &database.connection,
+        clock.now() + MARGIN + Duration::from_secs(90),
+    );
+
+    assert_eq!(
+        measured,
+        Err(Error::Storage {
+            detail: format!(
+                "the earliest expiry is not a time: the time {}.1000000000 at 0 is out of range",
+                clock.now().unix_timestamp()
+            ),
+        })
+    );
 }
 
 /// Sets `erasure_overdue` on `store`: two failed runs, each finding
