@@ -141,7 +141,7 @@ fn erasure(expires: (Option<i64>, Option<i64>, Option<i64>)) -> Result<ErasureCo
 /// The time stored as `stored`: its date and time of day in its offset
 /// are those of the instant moved by the offset, so a time whose instant
 /// is outside the range `OffsetDateTime` holds in UTC is read back too.
-pub(super) fn at(stored: Time) -> Result<OffsetDateTime, Error> {
+pub(crate) fn at(stored: Time) -> Result<OffsetDateTime, Error> {
     let (seconds, nanos, offset) = stored;
     let out_of_range = || {
         storage(format!(
