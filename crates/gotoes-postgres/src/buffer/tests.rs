@@ -19,11 +19,23 @@ mod reader_buffer;
 
 /// The payload `golden/gen/postgres_buffer_gen_test.go.txt` gives the row
 /// at `seq`: `size` letters, starting at a letter the sequence chooses.
+/// The letters are copied a cycle of the alphabet at a time, not made one
+/// by one: the golden scripts take 68 MB of rows, which byte by byte in
+/// the unoptimised test build took about 3 s (slice T27).
 fn payload(seq: i64, size: usize) -> Vec<u8> {
-    let first = u8::try_from(seq.rem_euclid(26)).expect("below 26");
-    (0..size)
-        .map(|index| b'a' + (first + u8::try_from(index % 26).expect("below 26")) % 26)
-        .collect()
+    const ALPHABET: &[u8; 26] = b"abcdefghijklmnopqrstuvwxyz";
+    let first = usize::try_from(seq.rem_euclid(26)).expect("below 26");
+    let cycle: Vec<u8> = ALPHABET[first..]
+        .iter()
+        .chain(&ALPHABET[..first])
+        .copied()
+        .collect();
+    let mut letters = Vec::with_capacity(size);
+    while letters.len() < size {
+        let more = cycle.len().min(size - letters.len());
+        letters.extend_from_slice(&cycle[..more]);
+    }
+    letters
 }
 
 /// A quote event's row at `seq` with a payload of `size` bytes.
