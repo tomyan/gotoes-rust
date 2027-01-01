@@ -22,7 +22,7 @@ impl TempPath {
 
 impl Drop for TempPath {
     fn drop(&mut self) {
-        for suffix in ["", "-journal"] {
+        for suffix in ["", "-journal", "-wal", "-shm"] {
             let mut path = self.0.clone().into_os_string();
             path.push(suffix);
             let _ignored = std::fs::remove_file(path);

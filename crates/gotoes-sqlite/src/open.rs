@@ -132,16 +132,33 @@ impl<C: Clock> OpenOptions<C> {
 
     /// Opens the database file at `path`, created when it does not exist.
     ///
+    /// The file is put in WAL mode, which is kept in the file: `SQLite`
+    /// keeps two files beside it while it is open, `{path}-wal` and
+    /// `{path}-shm`, and appends may be in the `-wal` file until a
+    /// checkpoint. Copy a database that is open with `SQLite`'s backup
+    /// (`sqlite3 quotes.db ".backup copy.db"`, or `VACUUM INTO`), not by
+    /// copying the file alone. A statement that meets another connection's
+    /// lock waits for it up to 1 s, then fails with
+    /// [`Error::Storage`](crate::Error::Storage). One store per file: the
+    /// store does not support another process or store writing the file.
+    ///
     /// # Errors
     ///
-    /// [`OpenError::Storage`] when `SQLite` cannot open the file or create
-    /// the tables, or the database is not one the store can use (among
+    /// [`OpenError::Storage`] when `SQLite` cannot open the file, put it in
+    /// WAL mode or create the tables, or the database is not one the store can use (among
     /// them, one whose schema version is not 1, the one version this store
     /// reads and writes);
     /// [`OpenError::SeedMismatch`] as [`seeded_after`](Self::seeded_after)
     /// says. Nothing in the file is changed then.
     pub fn open(self, path: impl AsRef<Path>) -> Result<SqliteStore<C>, OpenError> {
         let connection = Connection::open(path).map_err(open_storage)?;
+        connection
+            .busy_timeout(BUSY_TIMEOUT)
+            .map_err(open_storage)?;
+        let mode: String = connection
+            .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
+            .map_err(open_storage)?;
+        journal_mode_taken(&mode)?;
         self.open_connection(connection, Arc::new(random_seq_ref_marker))
     }
 
@@ -163,6 +180,12 @@ impl<C: Clock> OpenOptions<C> {
         markers: Arc<MarkerSource>,
     ) -> Result<SqliteStore<C>, OpenError> {
         let connection = Connection::open_in_memory().map_err(open_storage)?;
+        // rusqlite gives every connection it opens a busy timeout of 5 s;
+        // no other connection can reach a database in memory, so none is
+        // needed (the `SqliteStore` row in MAPPING.md).
+        connection
+            .busy_timeout(std::time::Duration::ZERO)
+            .map_err(open_storage)?;
         self.open_connection(connection, markers)
     }
 
@@ -173,13 +196,6 @@ impl<C: Clock> OpenOptions<C> {
         connection: Connection,
         markers: Arc<MarkerSource>,
     ) -> Result<SqliteStore<C>, OpenError> {
-        // rusqlite gives every connection it opens a busy timeout of 5 s;
-        // the `SqliteStore` row in MAPPING.md has a statement that meets
-        // another connection's lock fail at once, until slice SQ3 sets a
-        // timeout of its own, so the wait is turned off.
-        connection
-            .busy_timeout(std::time::Duration::ZERO)
-            .map_err(open_storage)?;
         let mut database = connection;
         prepare(&mut database, self.seed)?;
         let settings = Settings {
@@ -190,6 +206,28 @@ impl<C: Clock> OpenOptions<C> {
         };
         Ok(SqliteStore {
             inner: Store::new(database, settings),
+        })
+    }
+}
+
+/// How long a statement on a file waits for another connection's lock
+/// before it fails. The only such connection decision 105 leaves is a
+/// tool's (an operator's `sqlite3` shell, a backup), which in WAL mode
+/// blocks the store only while it opens the file or checkpoints: measured
+/// in slice SQ3, a checkpoint of a WAL of `SQLite`'s automatic size (1000
+/// pages, about 3.7 MB) held an append for under 9 ms, so 1 s is over 100
+/// times that (`TIDY.md`, "2027-01-01, slice SQ3", item 2).
+const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// `Ok` when `PRAGMA journal_mode = WAL` answered `wal`. `SQLite` answers
+/// with the mode the database is in and raises no error when it cannot
+/// change it, so any other answer is refused.
+fn journal_mode_taken(mode: &str) -> Result<(), OpenError> {
+    if mode.eq_ignore_ascii_case("wal") {
+        Ok(())
+    } else {
+        Err(OpenError::Storage {
+            detail: format!("the journal mode is {mode}, not wal"),
         })
     }
 }

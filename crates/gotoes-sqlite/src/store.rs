@@ -96,7 +96,8 @@ impl SqliteStore {
 
     /// Opens the database file at `path`, created when it does not exist,
     /// on the system's clock and with no seed; the events a store wrote to
-    /// it before are kept.
+    /// it before are kept. The file is put in WAL mode, as
+    /// [`OpenOptions::open`](crate::OpenOptions::open) says.
     ///
     /// # Errors
     ///
