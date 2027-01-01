@@ -2,13 +2,14 @@
 //! second insert the storage refuses is rolled back whole, with the alarm
 //! already asked for before it ran; a `run_alarm` whose read fails sets
 //! the alarm one `INTERVAL` on; an append whose alarm the storage refuses
-//! is refused and stores nothing.
+//! is refused and stores nothing; tables the store did not write are
+//! refused at open.
 
 use std::time::Duration;
 
 use gotoes::expired_erasure::INTERVAL;
 use gotoes::{Clock, ErasureConfig, EventBatch, EventStore, QueryOptions};
-use gotoes_durableobject::{Error, WorkersClock};
+use gotoes_durableobject::{DurableObjectStore, Error, OpenError, UnusableDatabase, WorkersClock};
 
 use super::Call;
 use super::alarm::{alarm_for, millis};
@@ -129,4 +130,44 @@ pub(crate) async fn alarm_refused(call: &Call<'_>) -> Outcome {
     Ok(format!(
         "the append whose alarm the storage refused gave {refused:?} and stored nothing"
     ))
+}
+
+/// The store's refusals of tables it did not write, on workerd's storage
+/// (slice SQ3): the events table without the column `agent` is refused at
+/// a second open as `MissingColumn`, read with `PRAGMA table_info`; with
+/// the column back and the schema version 2, as `UnknownSchemaVersion`.
+pub(crate) async fn unusable(call: &Call<'_>) -> Outcome {
+    let state = call.state;
+    add(call.store, quote("delivery-1", "quote-1", "acme", "12.50")).await?;
+    sql(
+        state,
+        "ALTER TABLE gotoes_events DROP COLUMN agent",
+        Vec::new(),
+    )?;
+    let refused = DurableObjectStore::open(state.storage());
+    let missing = UnusableDatabase::MissingColumn {
+        table: "gotoes_events",
+        column: "agent",
+    };
+    ensure(
+        matches!(&refused, Err(OpenError::Unusable(reason)) if *reason == missing),
+        || format!("the open of the table without `agent` gave {refused:?}"),
+    )?;
+    sql(
+        state,
+        "ALTER TABLE gotoes_events ADD COLUMN agent TEXT",
+        Vec::new(),
+    )?;
+    sql(
+        state,
+        "UPDATE gotoes_schema_version SET version = 2",
+        Vec::new(),
+    )?;
+    let later = DurableObjectStore::open(state.storage());
+    let version = UnusableDatabase::UnknownSchemaVersion { found: 2 };
+    ensure(
+        matches!(&later, Err(OpenError::Unusable(reason)) if *reason == version),
+        || format!("the open of version 2 gave {later:?}"),
+    )?;
+    Ok("a missing column and a later schema version were refused at open".to_owned())
 }

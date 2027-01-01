@@ -46,6 +46,7 @@ impl Error {
             own @ (Self::EventNotFound(_)
             | Self::SequenceNotAvailable { .. }
             | Self::Storage { .. }
+            | Self::Unusable(_)
             | Self::EventTooLarge { .. }) => Local::Store(own),
         }
     }

@@ -9,9 +9,10 @@ use gotoes_testkit::{ManualClock, ready_now};
 use rusqlite::Connection;
 
 use crate::fixture_tests::{Blocking, quote, scope, seq, stored_ids};
-use crate::{Error, OpenError, OpenOptions, SqliteStore};
+use crate::{Error, OpenError, OpenOptions, SqliteStore, UnusableDatabase};
 use temp_path::TempPath;
 
+mod column_tests;
 mod lock_tests;
 #[path = "../../tests/support/temp_path.rs"]
 mod temp_path;
@@ -216,9 +217,7 @@ fn given_events_and_no_counter_when_opened_then_it_is_refused_and_nothing_is_cha
 
     assert_eq!(
         refused.err(),
-        Some(OpenError::Storage {
-            detail: "the database holds events and no sequence counter".to_owned()
-        })
+        Some(OpenError::Unusable(UnusableDatabase::EventsWithoutCounter))
     );
     let tables: i64 = raw
         .query_row(
@@ -285,11 +284,13 @@ fn given_a_table_without_a_column_the_store_uses_when_opened_then_it_is_refused(
 
             let refused = SqliteStore::open(&path.0);
 
-            // SQLite's message, with the statement rusqlite adds after it.
-            let column = format!("no such column: {missing} ");
-            assert!(
-                matches!(&refused, Err(OpenError::Storage { detail }) if detail.starts_with(&column)),
-                "{table} without {missing}: {refused:?}"
+            assert_eq!(
+                refused.err(),
+                Some(OpenError::Unusable(UnusableDatabase::MissingColumn {
+                    table,
+                    column: missing
+                })),
+                "{table} without {missing}"
             );
         }
     }
@@ -311,9 +312,7 @@ fn given_events_and_a_counter_table_without_its_row_when_opened_then_it_is_refus
 
     assert_eq!(
         refused.err(),
-        Some(OpenError::Storage {
-            detail: "the database holds events and no sequence counter".to_owned()
-        })
+        Some(OpenError::Unusable(UnusableDatabase::EventsWithoutCounter))
     );
     let rows: i64 = raw
         .query_row("SELECT COUNT(*) FROM sequence_counter", [], |row| {
@@ -363,6 +362,15 @@ fn given_open_errors_then_their_texts_say_what_was_refused() {
         "sqlite: the database was created without a seed, not seeded after 7"
     );
     assert!(std::error::Error::source(&storage).is_none());
+    let unusable = OpenError::Unusable(UnusableDatabase::MissingColumn {
+        table: "events",
+        column: "created_seconds",
+    });
+    assert_eq!(
+        unusable.to_string(),
+        "sqlite: open: the table events has no column created_seconds"
+    );
+    assert!(std::error::Error::source(&unusable).is_none());
 }
 
 #[test]
@@ -392,18 +400,18 @@ fn given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused() {
     let cases = [
         (
             "UPDATE sequence_counter SET last_seq = -1",
-            "the sequence counter holds -1, below 0",
+            UnusableDatabase::CounterBelowZero { last: -1 },
         ),
         (
             "UPDATE sequence_counter SET seed = 0",
-            "the sequence counter's seed is 0, below 1",
+            UnusableDatabase::SeedBelowOne { seed: 0 },
         ),
         (
             "UPDATE sequence_counter SET last_seq = 4",
-            "the sequence counter holds 4, below its seed 5",
+            UnusableDatabase::CounterBelowSeed { last: 4, seed: 5 },
         ),
     ];
-    for (change, detail) in cases {
+    for (change, reason) in &cases {
         for asked in [None, Some(seq(5))] {
             let path = TempPath::new("counter");
             let created = OpenOptions::new().seeded_after(seq(5)).open(&path.0);
@@ -420,9 +428,7 @@ fn given_a_counter_the_store_did_not_write_when_opened_then_it_is_refused() {
 
             assert_eq!(
                 refused.err(),
-                Some(OpenError::Storage {
-                    detail: detail.to_owned()
-                }),
+                Some(OpenError::Unusable(reason.clone())),
                 "{change}, seed asked {asked:?}"
             );
         }
@@ -443,9 +449,9 @@ fn given_a_file_created_without_a_seed_and_its_counter_below_0_when_opened_then_
 
     assert_eq!(
         refused.err(),
-        Some(OpenError::Storage {
-            detail: "the sequence counter holds -1, below 0".to_owned()
-        })
+        Some(OpenError::Unusable(UnusableDatabase::CounterBelowZero {
+            last: -1
+        }))
     );
 }
 

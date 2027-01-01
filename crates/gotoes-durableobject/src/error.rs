@@ -9,7 +9,7 @@ use gotoes::{
 
 #[cfg(doc)]
 use crate::EVENT_SIZE_LIMIT;
-use crate::SEQ_LIMIT;
+use crate::{SEQ_LIMIT, UnusableDatabase};
 
 mod local;
 #[cfg(test)]
@@ -97,6 +97,9 @@ pub enum Error {
         /// What the storage, or the decoding of the row, reported.
         detail: String,
     },
+    /// The counter the call read is one the store did not write, or is
+    /// gone: changed by another writer since the store opened the database.
+    Unusable(UnusableDatabase),
     /// The event at `position` of its batch, counted from 0, would be a row
     /// of `size` bytes, above `limit` ([`EVENT_SIZE_LIMIT`]); nothing of the
     /// batch is stored (founder decision 100).
@@ -129,6 +132,7 @@ impl Error {
             | Self::StoreClosed
             | Self::StreamClosed
             | Self::Storage { .. }
+            | Self::Unusable(_)
             | Self::EventTooLarge { .. } => None,
         }
     }
@@ -158,6 +162,7 @@ impl fmt::Display for Error {
             Self::StoreClosed => formatter.write_str("store closed"),
             Self::StreamClosed => formatter.write_str("stream closed"),
             Self::Storage { detail } => write!(formatter, "durable object: {detail}"),
+            Self::Unusable(reason) => write!(formatter, "durable object: {reason}"),
             Self::EventTooLarge {
                 position,
                 size,
@@ -197,6 +202,7 @@ impl StoreError for Error {
             Self::StreamClosed => StoreErrorKind::StreamClosed,
             Self::PatchedData { .. }
             | Self::Storage { .. }
+            | Self::Unusable(_)
             | Self::EventTooLarge { .. }
             | Self::SequencesExhausted
             | Self::SequenceNotAvailable { .. }

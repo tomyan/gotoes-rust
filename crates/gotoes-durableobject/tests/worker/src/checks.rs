@@ -120,7 +120,7 @@ const RECORDS: [Run; 2] = [
 
 /// Every check, by name, with how the runner calls it. This table is the
 /// one list of the checks: the runner reads it from the check `list`.
-const CHECKS: [(&str, Calls, Check); 25] = [
+const CHECKS: [(&str, Calls, Check); 26] = [
     ("append", Calls::Own("DELIVERY"), |call| {
         Box::pin(append::append(call.store))
     }),
@@ -197,6 +197,9 @@ const CHECKS: [(&str, Calls, Check); 25] = [
     }),
     ("alarm-refused", Calls::Own("DELIVERY"), |call| {
         Box::pin(faults::alarm_refused(call))
+    }),
+    ("unusable", Calls::Own("DELIVERY"), |call| {
+        Box::pin(faults::unusable(call))
     }),
     ("rows", Calls::Own("DELIVERY"), |call| {
         Box::pin(columns::not_written(call))

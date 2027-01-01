@@ -16,7 +16,7 @@ use gotoes::{
 use gotoes_testkit::seq;
 use time::OffsetDateTime;
 
-use crate::{EVENT_SIZE_LIMIT, Error};
+use crate::{EVENT_SIZE_LIMIT, Error, UnusableDatabase};
 
 #[test]
 fn given_the_variants_this_store_words_differently_then_their_texts_and_kinds() {
@@ -31,6 +31,11 @@ fn given_the_variants_this_store_words_differently_then_their_texts_and_kinds() 
                 detail: "Error: no such table: gotoes_events".to_owned(),
             },
             "durable object: Error: no such table: gotoes_events",
+            StoreErrorKind::Other,
+        ),
+        (
+            Error::Unusable(UnusableDatabase::CounterBelowSeed { last: 4, seed: 5 }),
+            "durable object: the sequence counter holds 4, below its seed 5",
             StoreErrorKind::Other,
         ),
         (
@@ -80,6 +85,7 @@ fn given_the_stores_own_variants_then_they_pass_through_the_machinery_unchanged(
         Error::Storage {
             detail: "refused".to_owned(),
         },
+        Error::Unusable(UnusableDatabase::NoCounter),
         Error::EventNotFound(EventNotFound::new(seq(7))),
         Error::SequenceNotAvailable { seq: seq(9) },
     ];

@@ -33,6 +33,7 @@ src/error.rs: NotSupported(NotSupported),
 src/error.rs: Storage {
 src/error.rs: detail: String,
 src/error.rs: },
+src/error.rs: Unusable(UnusableDatabase),
 src/error.rs: EventTooLarge {
 src/error.rs: position: usize,
 src/error.rs: size: usize,
@@ -50,6 +51,7 @@ src/lib.rs: pub use open::OpenOptions;
 src/lib.rs: pub use open_error::OpenError;
 src/lib.rs: pub use store::DurableObjectStore;
 src/lib.rs: pub use stream::QueryStream;
+src/lib.rs: pub use unusable::UnusableDatabase;
 src/limits.rs: pub const EVENT_SIZE_LIMIT: usize = 8_000_000;
 src/limits.rs: pub const SEQ_LIMIT: i64 = 9_007_199_254_740_991;
 src/open.rs: #[derive(Debug, Clone)]
@@ -70,6 +72,7 @@ src/open_error.rs: pub enum OpenError {
 src/open_error.rs: Storage {
 src/open_error.rs: detail: String,
 src/open_error.rs: },
+src/open_error.rs: Unusable(UnusableDatabase),
 src/open_error.rs: SeedMismatch {
 src/open_error.rs: seed: Seq,
 src/open_error.rs: stored: Option<Seq>,
@@ -97,3 +100,27 @@ src/traits.rs: impl<C: Clock + 'static> EventStore for DurableObjectStore<C> {
 src/traits.rs: impl<C: Clock + 'static> ConsistentSnapshotStore for DurableObjectStore<C> {
 src/traits.rs: impl<C: Clock + 'static> EraserStore for DurableObjectStore<C> {
 src/traits.rs: impl<C: Clock> HealthReporter for DurableObjectStore<C> {
+src/unusable.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/unusable.rs: #[non_exhaustive]
+src/unusable.rs: pub enum UnusableDatabase {
+src/unusable.rs: EventsWithoutCounter,
+src/unusable.rs: NoCounter,
+src/unusable.rs: CounterBelowZero {
+src/unusable.rs: last: i64,
+src/unusable.rs: },
+src/unusable.rs: SeedBelowOne {
+src/unusable.rs: seed: i64,
+src/unusable.rs: },
+src/unusable.rs: CounterBelowSeed {
+src/unusable.rs: last: i64,
+src/unusable.rs: seed: i64,
+src/unusable.rs: },
+src/unusable.rs: UnknownSchemaVersion {
+src/unusable.rs: found: i64,
+src/unusable.rs: },
+src/unusable.rs: MissingColumn {
+src/unusable.rs: table: &'static str,
+src/unusable.rs: column: &'static str,
+src/unusable.rs: },
+src/unusable.rs: impl fmt::Display for UnusableDatabase {
+src/unusable.rs: impl std::error::Error for UnusableDatabase {}

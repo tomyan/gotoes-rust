@@ -5,7 +5,7 @@ use gotoes::Seq;
 
 use super::database::Database;
 use super::sql::{self, SCHEMA_VERSION};
-use crate::{Error, OpenError};
+use crate::{Error, OpenError, UnusableDatabase};
 
 /// Creates the tables, the schema version and the counter where they are
 /// missing, or checks the version and the counter's seed against `seed`,
@@ -26,24 +26,20 @@ pub(crate) fn prepare<D: Database>(database: &mut D, seed: Option<Seq>) -> Resul
     }
 }
 
-/// The tables made where missing, the version made or checked, the tables'
-/// columns checked and their indexes made, then the counter made or
-/// checked: `Ok(Err(refusal))` when the database is refused. The version
-/// comes before the columns, so that a database of a later version is
-/// refused for its version, whatever its tables hold.
+/// The tables made where missing, the version table's columns checked,
+/// the version made or checked, the other tables' columns checked and
+/// their indexes made, then the counter made or checked: `Err` with
+/// [`Error::Unusable`] when the database is not one the store wrote, and
+/// `Ok(Err(refusal))` when its seed is not the one asked for. The version
+/// comes before the other tables' columns, so that a database of a later
+/// version is refused for its version, whatever its tables hold.
 fn check<D: Database>(database: &D, seed: Option<Seq>) -> Result<Result<(), OpenError>, Error> {
     sql::create_tables(database)?;
+    sql::check_version_table(database)?;
     match sql::version(database)? {
-        Some(version) if version > SCHEMA_VERSION => {
-            return Ok(Err(OpenError::Storage {
-                detail: format!(
-                    "the database's schema is version {version}; this store reads version {SCHEMA_VERSION}"
-                ),
-            }));
-        }
-        Some(version) if version < 1 => {
-            return Ok(Err(OpenError::Storage {
-                detail: format!("the database's schema version is {version}, below 1"),
+        Some(found) if !(1..=SCHEMA_VERSION).contains(&found) => {
+            return Err(Error::Unusable(UnusableDatabase::UnknownSchemaVersion {
+                found,
             }));
         }
         Some(_) => {}
@@ -52,9 +48,9 @@ fn check<D: Database>(database: &D, seed: Option<Seq>) -> Result<Result<(), Open
     sql::check_tables(database)?;
     match sql::counter(database)? {
         Some(counter) => Ok(check_seed(seed, counter.seed)),
-        None if sql::holds_events(database)? => Ok(Err(OpenError::Storage {
-            detail: "the database holds events and no sequence counter".to_owned(),
-        })),
+        None if sql::holds_events(database)? => {
+            Err(Error::Unusable(UnusableDatabase::EventsWithoutCounter))
+        }
         None => sql::insert_counter(database, seed).map(Ok),
     }
 }
@@ -73,12 +69,15 @@ fn check_seed(seed: Option<Seq>, stored: Option<i64>) -> Result<(), OpenError> {
     }
 }
 
-/// A statement's failure while opening: the store's errors there are all
-/// [`Error::Storage`].
+/// A statement's failure while opening, or the store's refusal of the
+/// database: [`Error::Unusable`] is [`OpenError::Unusable`], and every
+/// other error, all [`Error::Storage`] there, is [`OpenError::Storage`].
 pub(crate) fn failed(error: Error) -> OpenError {
-    let detail = match error {
-        Error::Storage { detail } => detail,
-        other => other.to_string(),
-    };
-    OpenError::Storage { detail }
+    match error {
+        Error::Unusable(reason) => OpenError::Unusable(reason),
+        Error::Storage { detail } => OpenError::Storage { detail },
+        other => OpenError::Storage {
+            detail: other.to_string(),
+        },
+    }
 }

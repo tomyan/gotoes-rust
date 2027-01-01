@@ -54,12 +54,57 @@ impl Database for Recorder {
 
     fn query(&self, sql: &str, _parameters: &[Value]) -> Result<Vec<Row>, Error> {
         self.record(sql);
+        if sql.starts_with("PRAGMA table_info(") {
+            return Ok(every_column());
+        }
         Ok(Vec::new())
     }
 
     fn transaction<T>(&mut self, body: impl FnOnce(&Self) -> Result<T, Error>) -> Result<T, Error> {
         body(self)
     }
+}
+
+/// The answer of `PRAGMA table_info` for any table: every column the store
+/// uses of any of its tables, so that the open's check of the columns
+/// passes and the statements after it, the indexes among them, run. A
+/// column the store comes to use and this list lacks stops the check, and
+/// the test's count of statements falls.
+fn every_column() -> Vec<Row> {
+    const COLUMNS: [&str; 21] = [
+        "seq",
+        "owner",
+        "namespace",
+        "aggregate_type",
+        "aggregate_id",
+        "id",
+        "schema_type",
+        "created_seconds",
+        "created_nanos",
+        "created_offset",
+        "erasure",
+        "expires_seconds",
+        "expires_nanos",
+        "expires_offset",
+        "actor",
+        "agent",
+        "data",
+        "only",
+        "last_seq",
+        "seed",
+        "version",
+    ];
+    let names: std::sync::Arc<[String]> = ["cid".to_owned(), "name".to_owned()].into();
+    COLUMNS
+        .into_iter()
+        .zip(0..)
+        .map(|(column, cid)| {
+            Row::new(
+                vec![Ok(Value::Integer(cid)), Ok(column.into())],
+                names.clone(),
+            )
+        })
+        .collect()
 }
 
 /// The words after which SQL names a table or an index.
@@ -74,6 +119,10 @@ fn names(sql: &str) -> Vec<String> {
         .collect();
     let mut names = Vec::new();
     for (index, word) in words.iter().enumerate() {
+        if let Some(table) = word.strip_prefix("table_info(") {
+            names.push(table.trim_end_matches(')').to_owned());
+            continue;
+        }
         if !NAMING.contains(word) {
             continue;
         }
@@ -127,6 +176,7 @@ fn run_every_statement(database: &mut Recorder) {
     let _ = prepare(database, None);
     let _ = prepare(database, Some(seq(120)));
     let _ = sql::create_tables(database);
+    let _ = sql::check_version_table(database);
     let _ = sql::check_tables(database);
     let _ = sql::version(database);
     let _ = sql::insert_version(database);
@@ -199,6 +249,7 @@ fn given_a_table_without_the_prefix_then_it_is_found() {
         names("CREATE INDEX IF NOT EXISTS gotoes_events_by_expiry ON events (expires_seconds)"),
         ["gotoes_events_by_expiry", "events"]
     );
+    assert_eq!(names("PRAGMA table_info(events)"), ["events"]);
     assert!(!is_the_stores("events"));
     assert!(!is_the_stores("sequence_counter"));
     assert!(is_the_stores("gotoes_events"));

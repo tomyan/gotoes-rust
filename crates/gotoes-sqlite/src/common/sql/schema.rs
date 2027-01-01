@@ -4,8 +4,8 @@
 use gotoes::Seq;
 
 use super::{one_row, storage};
-use crate::Error;
-use crate::common::database::{Database, Value};
+use crate::common::database::{Columns, Database, Value};
+use crate::{Error, UnusableDatabase};
 
 /// The schema version this code writes and reads. Version 1 is the schema
 /// of slice SQ2: the tables below. A database whose tables exist and that
@@ -91,15 +91,16 @@ const CREATE_INDEXES: [&str; 3] = [
     ),
 ];
 
-/// A read of every column the store uses of the events table, which fails
-/// when one is missing.
-const EVENT_COLUMNS: &str = concat!(
-    "SELECT ",
-    event_columns!(),
-    " FROM ",
-    table!(events),
-    " LIMIT 0"
-);
+/// The columns of each of the store's tables, as `PRAGMA table_info`
+/// lists them: one row per column, its position and then its name.
+const EVENTS_INFO: &str = concat!("PRAGMA table_info(", table!(events), ")");
+const COUNTER_INFO: &str = concat!("PRAGMA table_info(", table!(sequence_counter), ")");
+const VERSION_INFO: &str = concat!("PRAGMA table_info(", table!(schema_version), ")");
+
+/// The columns the store uses of the counter and version tables, in the
+/// order the tables are created with.
+const COUNTER_COLUMNS: [&str; 3] = ["only", "last_seq", "seed"];
+const VERSION_COLUMNS: [&str; 2] = ["only", "version"];
 
 /// The counter's row: the highest sequence given and the seed.
 const COUNTER: &str = concat!(
@@ -141,17 +142,62 @@ pub(crate) fn create_tables<D: Database + ?Sized>(database: &D) -> Result<(), Er
     Ok(())
 }
 
+/// Checks that the version table has every column the store uses. The
+/// open runs it before it reads the version.
+pub(crate) fn check_version_table<D: Database + ?Sized>(database: &D) -> Result<(), Error> {
+    check_columns(
+        database,
+        VERSION_INFO,
+        table!(schema_version),
+        VERSION_COLUMNS,
+    )
+}
+
 /// Checks that the events and counter tables have every column the store
 /// uses, and creates the indexes where they are missing. The open runs it
 /// after the schema version is checked, so that a database of a later
 /// version is refused for its version, not for a column it lacks.
 pub(crate) fn check_tables<D: Database + ?Sized>(database: &D) -> Result<(), Error> {
-    database.query(EVENT_COLUMNS, &[])?;
-    database.query(COUNTER, &[])?;
+    let events = event_columns!().split(',').map(str::trim);
+    check_columns(database, EVENTS_INFO, table!(events), events)?;
+    check_columns(
+        database,
+        COUNTER_INFO,
+        table!(sequence_counter),
+        COUNTER_COLUMNS,
+    )?;
     for index in CREATE_INDEXES {
         database.execute(index, &[])?;
     }
     Ok(())
+}
+
+/// [`UnusableDatabase::MissingColumn`] for the first of `columns` that
+/// `table_info`, the table's `PRAGMA table_info`, does not list. A
+/// column's name is matched without regard to ASCII case, as `SQLite`
+/// matches it; other columns beside are taken.
+fn check_columns<D: Database + ?Sized>(
+    database: &D,
+    table_info: &str,
+    table: &'static str,
+    columns: impl IntoIterator<Item = &'static str>,
+) -> Result<(), Error> {
+    let mut listed = Vec::new();
+    for row in database.query(table_info, &[])? {
+        let mut row = Columns::new(row);
+        row.integer()?;
+        listed.push(row.text()?);
+    }
+    let missing = columns
+        .into_iter()
+        .find(|column| !listed.iter().any(|name| name.eq_ignore_ascii_case(column)));
+    match missing {
+        Some(column) => Err(Error::Unusable(UnusableDatabase::MissingColumn {
+            table,
+            column,
+        })),
+        None => Ok(()),
+    }
 }
 
 /// The schema version the database records, or `None` when it has no row.
@@ -170,7 +216,7 @@ pub(crate) fn insert_version<D: Database + ?Sized>(database: &D) -> Result<(), E
 ///
 /// A counter whose highest sequence is below 0, whose seed is below 1, or
 /// whose highest sequence is below its seed is one the store did not
-/// write, and is refused: the store writes the seed as the highest
+/// write, and is refused as [`Error::Unusable`]: the store writes the seed as the highest
 /// sequence and only moves the highest sequence up.
 pub(crate) fn counter<D: Database + ?Sized>(database: &D) -> Result<Option<Counter>, Error> {
     let counter = match one_row(database, COUNTER, &[])? {
@@ -181,20 +227,19 @@ pub(crate) fn counter<D: Database + ?Sized>(database: &D) -> Result<Option<Count
         None => None,
     };
     match counter {
-        Some(Counter { last, .. }) if last < 0 => Err(storage(format!(
-            "the sequence counter holds {last}, below 0"
-        ))),
+        Some(Counter { last, .. }) if last < 0 => {
+            Err(Error::Unusable(UnusableDatabase::CounterBelowZero { last }))
+        }
         Some(Counter {
             seed: Some(seed), ..
-        }) if seed < 1 => Err(storage(format!(
-            "the sequence counter's seed is {seed}, below 1"
-        ))),
+        }) if seed < 1 => Err(Error::Unusable(UnusableDatabase::SeedBelowOne { seed })),
         Some(Counter {
             last,
             seed: Some(seed),
-        }) if seed > last => Err(storage(format!(
-            "the sequence counter holds {last}, below its seed {seed}"
-        ))),
+        }) if seed > last => Err(Error::Unusable(UnusableDatabase::CounterBelowSeed {
+            last,
+            seed,
+        })),
         counter => Ok(counter),
     }
 }
@@ -221,6 +266,6 @@ pub(crate) fn holds_events<D: Database + ?Sized>(database: &D) -> Result<bool, E
 /// holds the highest, not the next, so that the store's last sequence can
 /// be given and then refused as exhausted.
 pub(crate) fn highest<D: Database + ?Sized>(database: &D) -> Result<Option<Seq>, Error> {
-    let counter = counter(database)?.ok_or_else(|| storage("the sequence counter is missing"))?;
+    let counter = counter(database)?.ok_or(Error::Unusable(UnusableDatabase::NoCounter))?;
     Ok(Seq::try_from(counter.last).ok())
 }

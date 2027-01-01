@@ -97,6 +97,8 @@ macro_rules! table {
 mod append;
 mod common;
 mod connection;
+#[cfg(test)]
+mod counter_tests;
 mod erasure;
 mod error;
 #[cfg(test)]
@@ -122,9 +124,11 @@ mod storage_tests;
 mod store;
 mod stream;
 mod traits;
+mod unusable;
 
 pub use error::Error;
 pub use lifecycle::StartError;
 pub use open::{OpenError, OpenOptions};
 pub use store::SqliteStore;
 pub use stream::QueryStream;
+pub use unusable::UnusableDatabase;

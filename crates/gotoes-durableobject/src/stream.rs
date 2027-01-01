@@ -41,9 +41,10 @@ mod tests;
 /// Where the reads a query makes when it is made fail, the stream holds the
 /// query unresolved: each poll, and each [`QueryStart`](gotoes::QueryStart)
 /// call, makes the query again, and yields [`Error::Storage`] while its
-/// reads fail. A live read's poll whose read fails yields
-/// [`Error::Storage`], and its next poll reads again from the same
-/// position.
+/// reads fail ([`Error::Unusable`] while the counter is one the store did
+/// not write). A live read's poll whose read fails yields
+/// [`Error::Storage`] (or [`Error::Unusable`]), and its next poll reads
+/// again from the same position.
 #[must_use = "a stream does nothing unless it is polled"]
 pub struct QueryStream<C = WorkersClock> {
     inner: common::SharedStream<Sql, C>,

@@ -5,16 +5,27 @@ use std::error::Error as _;
 
 use gotoes_testkit::seq;
 
-use crate::OpenError;
+use crate::{OpenError, UnusableDatabase};
 
-#[test]
-fn given_open_errors_then_their_texts_say_what_was_refused() {
-    let cases = [
+/// Each refusal, with its text.
+fn cases() -> [(OpenError, &'static str); 6] {
+    [
         (
             OpenError::Storage {
-                detail: "the database's schema is version 2; this store reads version 1".to_owned(),
+                detail: "Error: no such table: gotoes_events".to_owned(),
             },
+            "durable object: open: Error: no such table: gotoes_events",
+        ),
+        (
+            OpenError::Unusable(UnusableDatabase::UnknownSchemaVersion { found: 2 }),
             "durable object: open: the database's schema is version 2; this store reads version 1",
+        ),
+        (
+            OpenError::Unusable(UnusableDatabase::MissingColumn {
+                table: "gotoes_events",
+                column: "created_seconds",
+            }),
+            "durable object: open: the table gotoes_events has no column created_seconds",
         ),
         (
             OpenError::SeedMismatch {
@@ -37,9 +48,12 @@ fn given_open_errors_then_their_texts_say_what_was_refused() {
             "durable object: a seed of 9223372036854775807 is above 9007199254740991, the \
              largest sequence a JavaScript number holds exactly",
         ),
-    ];
+    ]
+}
 
-    for (error, text) in cases {
+#[test]
+fn given_open_errors_then_their_texts_say_what_was_refused() {
+    for (error, text) in cases() {
         assert_eq!(error.to_string(), text);
         assert!(error.source().is_none(), "{text}");
     }

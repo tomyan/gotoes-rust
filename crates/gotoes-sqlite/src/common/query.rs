@@ -63,7 +63,10 @@ impl<D: Database, C: Clock> Store<D, C> {
     ) -> SharedStream<D, C> {
         match opened {
             Ok(stream) => SharedStream::opened(stream),
-            Err(failure @ Error::Storage { .. }) => {
+            // A counter another writer changed (`Unusable`) is a failed
+            // read as a statement's failure is, and was `Storage` before
+            // slice SQ3: the query is tried again at the next poll.
+            Err(failure @ (Error::Storage { .. } | Error::Unusable(_))) => {
                 SharedStream::unresolved(self.clone(), filters, options, failure)
             }
             Err(refusal) => SharedStream::refused(refusal),

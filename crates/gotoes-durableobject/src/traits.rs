@@ -65,7 +65,8 @@ impl<C: Clock + 'static> EventStore for DurableObjectStore<C> {
     /// prepared and its key not refused, would need a sequence above
     /// [`SEQ_LIMIT`](crate::SEQ_LIMIT); [`Error::Storage`] when a statement
     /// fails, or, for a batch with an erasure time, before any of these,
-    /// when the storage refuses the alarm (`run_alarm`'s rules).
+    /// when the storage refuses the alarm (`run_alarm`'s rules);
+    /// [`Error::Unusable`] when the counter is one the store did not write.
     async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
         if let Some(at) = batch.earliest_expiry().and_then(alarm::alarm_at) {
             self.alarm.ask(at).await?;
@@ -97,7 +98,8 @@ impl<C: Clock + 'static> EventStore for DurableObjectStore<C> {
     /// assigned ([`QueryOptions::at_least_target`]);
     /// [`Error::NotSupported`] for a start or delivery this store does not
     /// know. Where a read fails, the stream holds the query and makes it
-    /// again at each poll, yielding [`Error::Storage`] while it fails.
+    /// again at each poll, yielding [`Error::Storage`] while it fails, or
+    /// [`Error::Unusable`] while the counter is one the store did not write.
     async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream<C> {
         QueryStream::new(self.inner.query(filters, options))
     }
@@ -123,7 +125,8 @@ impl<C: Clock + 'static> EventStore for DurableObjectStore<C> {
     ///
     /// [`Error::SequenceNotAvailable`] when the store has not assigned
     /// `seq` (a seed counts as assigned); [`Error::Storage`] when the read
-    /// of the counter fails.
+    /// of the counter fails; [`Error::Unusable`] when the counter is one
+    /// the store did not write.
     async fn wait_for_sequence(&self, seq: Seq) -> Result<(), Error> {
         self.inner.wait_for_sequence(seq)
     }

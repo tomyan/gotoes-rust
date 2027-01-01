@@ -7,7 +7,7 @@ use gotoes::Seq;
 
 #[cfg(doc)]
 use crate::OpenOptions;
-use crate::SEQ_LIMIT;
+use crate::{SEQ_LIMIT, UnusableDatabase};
 
 #[cfg(test)]
 #[path = "open_error_tests.rs"]
@@ -33,13 +33,14 @@ mod tests;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum OpenError {
-    /// The storage refused a statement, or its tables are not ones this
-    /// store can use: a table without a column the store uses, events and
-    /// no sequence counter, or a schema version other than 1.
+    /// The storage refused a statement, or a stored value is not of the
+    /// type the store writes.
     Storage {
-        /// The JavaScript exception's text, or the store's own.
+        /// The JavaScript exception's text, or the reader's.
         detail: String,
     },
+    /// The database is not one this store wrote, for the reason held.
+    Unusable(UnusableDatabase),
     /// [`OpenOptions::seeded_after`] on a database created with another
     /// seed, or with none: the seed is checked, not applied.
     SeedMismatch {
@@ -60,6 +61,7 @@ impl fmt::Display for OpenError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Storage { detail } => write!(formatter, "durable object: open: {detail}"),
+            Self::Unusable(reason) => write!(formatter, "durable object: open: {reason}"),
             Self::SeedMismatch {
                 seed,
                 stored: Some(stored),

@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use super::temp_path::TempPath;
 use crate::fixture_tests::{Blocking, quote, seq};
-use crate::{OpenError, OpenOptions, SqliteStore};
+use crate::{OpenError, OpenOptions, SqliteStore, UnusableDatabase};
 
 /// The version row of the file at `path`, `None` when it has none or the
 /// table is missing.
@@ -71,44 +71,34 @@ fn given_a_file_of_version_1_when_opened_again_then_it_is_taken() {
 }
 
 /// The versions an open refuses, the change that writes each, and the
-/// refusal's text.
-const REFUSED: [(&str, &str); 5] = [
-    (
-        "UPDATE schema_version SET version = 2",
-        "the database's schema is version 2; this store reads version 1",
-    ),
-    (
-        "UPDATE schema_version SET version = 9223372036854775807",
-        "the database's schema is version 9223372036854775807; this store reads version 1",
-    ),
-    (
-        "UPDATE schema_version SET version = 0",
-        "the database's schema version is 0, below 1",
-    ),
-    (
-        "UPDATE schema_version SET version = -1",
-        "the database's schema version is -1, below 1",
-    ),
-    (
-        "UPDATE schema_version SET version = 'one'",
-        "Invalid column type Text at index: 0, name: version",
-    ),
-];
+/// refusal.
+fn refused_versions() -> [(&'static str, OpenError); 5] {
+    let unknown = |found| OpenError::Unusable(UnusableDatabase::UnknownSchemaVersion { found });
+    [
+        ("UPDATE schema_version SET version = 2", unknown(2)),
+        (
+            "UPDATE schema_version SET version = 9223372036854775807",
+            unknown(i64::MAX),
+        ),
+        ("UPDATE schema_version SET version = 0", unknown(0)),
+        ("UPDATE schema_version SET version = -1", unknown(-1)),
+        (
+            "UPDATE schema_version SET version = 'one'",
+            OpenError::Storage {
+                detail: "Invalid column type Text at index: 0, name: version".to_owned(),
+            },
+        ),
+    ]
+}
 
 #[test]
 fn given_a_version_other_than_1_when_opened_then_it_is_refused() {
-    for (change, detail) in REFUSED {
+    for (change, refusal) in refused_versions() {
         let path = changed("version-refused", change);
 
         let refused = SqliteStore::open(&path.0);
 
-        assert_eq!(
-            refused.err(),
-            Some(OpenError::Storage {
-                detail: detail.to_owned()
-            }),
-            "{change}"
-        );
+        assert_eq!(refused.err(), Some(refusal), "{change}");
     }
 }
 
@@ -126,9 +116,9 @@ fn given_a_later_version_whose_tables_lack_a_column_when_opened_then_its_version
 
     assert_eq!(
         refused.err(),
-        Some(OpenError::Storage {
-            detail: "the database's schema is version 2; this store reads version 1".to_owned()
-        })
+        Some(OpenError::Unusable(
+            UnusableDatabase::UnknownSchemaVersion { found: 2 }
+        ))
     );
 }
 
@@ -144,10 +134,12 @@ fn given_no_counter_and_a_missing_column_when_opened_then_the_column_is_refused(
 
     let refused = SqliteStore::open(&path.0);
 
-    assert!(
-        matches!(&refused, Err(OpenError::Storage { detail }) if detail.starts_with("no such column: expires_offset")),
-        "{:?}",
-        refused.err()
+    assert_eq!(
+        refused.err(),
+        Some(OpenError::Unusable(UnusableDatabase::MissingColumn {
+            table: "events",
+            column: "expires_offset"
+        }))
     );
 }
 

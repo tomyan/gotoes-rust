@@ -62,7 +62,8 @@ impl<C: Clock + 'static> EventStore for SqliteStore<C> {
     /// [`Error::IdempotencyConflict`] for a key that is stored or repeated;
     /// [`Error::SequencesExhausted`] when an event that is to be stored,
     /// prepared and its key not refused, would need a sequence above
-    /// `i64::MAX`; [`Error::Storage`] when a statement fails.
+    /// `i64::MAX`; [`Error::Storage`] when a statement fails;
+    /// [`Error::Unusable`] when the counter is one the store did not write.
     async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
         self.inner.append(batch, no_limit)
     }
@@ -94,7 +95,8 @@ impl<C: Clock + 'static> EventStore for SqliteStore<C> {
     /// assigned ([`QueryOptions::at_least_target`]);
     /// [`Error::NotSupported`] for a start or delivery this store does not
     /// know. Where a read fails, the stream holds the query and makes it
-    /// again at each poll, yielding [`Error::Storage`] while it fails.
+    /// again at each poll, yielding [`Error::Storage`] while it fails, or
+    /// [`Error::Unusable`] while the counter is one the store did not write.
     async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream<C> {
         QueryStream::new(self.inner.query(filters, options))
     }
@@ -120,7 +122,8 @@ impl<C: Clock + 'static> EventStore for SqliteStore<C> {
     ///
     /// [`Error::SequenceNotAvailable`] when the store has not assigned
     /// `seq` (a seed counts as assigned); [`Error::Storage`] when the read
-    /// of the counter fails.
+    /// of the counter fails; [`Error::Unusable`] when the counter is one
+    /// the store did not write.
     async fn wait_for_sequence(&self, seq: Seq) -> Result<(), Error> {
         self.inner.wait_for_sequence(seq)
     }

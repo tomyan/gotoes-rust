@@ -93,10 +93,10 @@ impl<C: Clock> OpenOptions<C> {
     ///
     /// [`OpenError::SeedOutOfRange`] for a seed above [`SEQ_LIMIT`];
     /// [`OpenError::SeedMismatch`] for a seed other than the database's;
-    /// [`OpenError::Storage`] when the storage refuses a statement, or its
-    /// tables are not ones the store can use (among them, tables whose
-    /// schema version is not 1, the one version this store reads and
-    /// writes).
+    /// [`OpenError::Storage`] when the storage refuses a statement;
+    /// [`OpenError::Unusable`] when its tables are not ones this store
+    /// wrote (among them, tables whose schema version is not 1, the one
+    /// version this store reads and writes).
     pub fn open(self, storage: Storage) -> Result<DurableObjectStore<C>, OpenError> {
         limits::check_seed(self.seed)?;
         let storage: ObjectStorage = Arc::new(SendWrapper::new(storage));

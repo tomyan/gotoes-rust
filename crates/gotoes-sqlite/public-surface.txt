@@ -25,6 +25,7 @@ src/error.rs: NotSupported(NotSupported),
 src/error.rs: Storage {
 src/error.rs: detail: String,
 src/error.rs: },
+src/error.rs: Unusable(UnusableDatabase),
 src/error.rs: impl Error {
 src/error.rs: impl fmt::Display for Error {
 src/error.rs: impl std::error::Error for Error {
@@ -35,6 +36,7 @@ src/lib.rs: pub use lifecycle::StartError;
 src/lib.rs: pub use open::{OpenError, OpenOptions};
 src/lib.rs: pub use store::SqliteStore;
 src/lib.rs: pub use stream::QueryStream;
+src/lib.rs: pub use unusable::UnusableDatabase;
 src/lifecycle.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 src/lifecycle.rs: #[non_exhaustive]
 src/lifecycle.rs: pub enum StartError {
@@ -55,6 +57,7 @@ src/open.rs: pub enum OpenError {
 src/open.rs: Storage {
 src/open.rs: detail: String,
 src/open.rs: },
+src/open.rs: Unusable(UnusableDatabase),
 src/open.rs: SeedMismatch {
 src/open.rs: seed: Seq,
 src/open.rs: stored: Option<Seq>,
@@ -90,3 +93,27 @@ src/traits.rs: impl<C: Clock + 'static> EventStore for SqliteStore<C> {
 src/traits.rs: impl<C: Clock + 'static> ConsistentSnapshotStore for SqliteStore<C> {
 src/traits.rs: impl<C: Clock + 'static> EraserStore for SqliteStore<C> {
 src/traits.rs: impl<C: Clock> HealthReporter for SqliteStore<C> {
+src/unusable.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/unusable.rs: #[non_exhaustive]
+src/unusable.rs: pub enum UnusableDatabase {
+src/unusable.rs: EventsWithoutCounter,
+src/unusable.rs: NoCounter,
+src/unusable.rs: CounterBelowZero {
+src/unusable.rs: last: i64,
+src/unusable.rs: },
+src/unusable.rs: SeedBelowOne {
+src/unusable.rs: seed: i64,
+src/unusable.rs: },
+src/unusable.rs: CounterBelowSeed {
+src/unusable.rs: last: i64,
+src/unusable.rs: seed: i64,
+src/unusable.rs: },
+src/unusable.rs: UnknownSchemaVersion {
+src/unusable.rs: found: i64,
+src/unusable.rs: },
+src/unusable.rs: MissingColumn {
+src/unusable.rs: table: &'static str,
+src/unusable.rs: column: &'static str,
+src/unusable.rs: },
+src/unusable.rs: impl fmt::Display for UnusableDatabase {
+src/unusable.rs: impl std::error::Error for UnusableDatabase {}

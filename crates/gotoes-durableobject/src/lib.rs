@@ -85,6 +85,7 @@ mod stream;
 #[cfg(test)]
 mod table_names_tests;
 mod traits;
+mod unusable;
 
 pub use clock::{WorkersClock, WorkersSleep};
 pub use error::Error;
@@ -93,3 +94,4 @@ pub use open::OpenOptions;
 pub use open_error::OpenError;
 pub use store::DurableObjectStore;
 pub use stream::QueryStream;
+pub use unusable::UnusableDatabase;

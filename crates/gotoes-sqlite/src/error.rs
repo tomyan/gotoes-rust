@@ -7,6 +7,8 @@ use gotoes::{
     SeqRefError, SequenceNotCommitted, StoreError, StoreErrorKind,
 };
 
+use crate::UnusableDatabase;
+
 #[cfg(test)]
 #[path = "../../gotoes-memorystore/src/error/tests.rs"]
 mod tests;
@@ -107,6 +109,9 @@ pub enum Error {
         /// What `SQLite`, or the decoding of the row, reported.
         detail: String,
     },
+    /// The counter the call read is one the store did not write, or is
+    /// gone: changed by another writer since the store opened the database.
+    Unusable(UnusableDatabase),
 }
 
 impl Error {
@@ -127,7 +132,8 @@ impl Error {
             | Self::StoreNotStarted
             | Self::StoreClosed
             | Self::StreamClosed
-            | Self::Storage { .. } => None,
+            | Self::Storage { .. }
+            | Self::Unusable(_) => None,
         }
     }
 
@@ -172,7 +178,8 @@ impl Error {
             Self::NotSupported(error) => Local::NotSupported(error),
             own @ (Self::EventNotFound(_)
             | Self::SequenceNotAvailable { .. }
-            | Self::Storage { .. }) => Local::Store(own),
+            | Self::Storage { .. }
+            | Self::Unusable(_)) => Local::Store(own),
         }
     }
 }
@@ -202,6 +209,7 @@ impl fmt::Display for Error {
             Self::StoreClosed => formatter.write_str("store closed"),
             Self::StreamClosed => formatter.write_str("stream closed"),
             Self::Storage { detail } => write!(formatter, "sqlite: {detail}"),
+            Self::Unusable(reason) => write!(formatter, "sqlite: {reason}"),
             Self::Prepare(_)
             | Self::EventAlreadyExists(_)
             | Self::IdempotencyConflict(_)
@@ -233,6 +241,7 @@ impl StoreError for Error {
             Self::StreamClosed => StoreErrorKind::StreamClosed,
             Self::PatchedData { .. }
             | Self::Storage { .. }
+            | Self::Unusable(_)
             | Self::SequencesExhausted
             | Self::SequenceNotAvailable { .. }
             | Self::Prepare(_)

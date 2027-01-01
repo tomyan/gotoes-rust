@@ -9,9 +9,9 @@ use gotoes::{Clock, Seq, SystemClock, random_seq_ref_marker};
 use gotoes_localstore::Lifecycle;
 use rusqlite::Connection;
 
-use crate::SqliteStore;
 use crate::common::store::MarkerSource;
 use crate::common::{Settings, Store, prepare};
+use crate::{SqliteStore, UnusableDatabase};
 
 #[cfg(test)]
 mod tests;
@@ -71,13 +71,15 @@ pub struct OpenOptions<C = SystemClock> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum OpenError {
-    /// `SQLite` could not open the database or create its tables, or the
-    /// database is not one this store can use: a table without a column
-    /// the store uses, or events and no sequence counter.
+    /// `SQLite` could not open the database, put a file in WAL mode or
+    /// create the tables, or a statement failed, or a stored value is not
+    /// of the type the store writes.
     Storage {
-        /// What `SQLite`, or the check of the database, reported.
+        /// What `SQLite`, or the reader of a value, reported.
         detail: String,
     },
+    /// The database is not one this store wrote, for the reason held.
+    Unusable(UnusableDatabase),
     /// [`OpenOptions::seeded_after`] on a database created with another
     /// seed, or with none.
     SeedMismatch {
@@ -145,9 +147,11 @@ impl<C: Clock> OpenOptions<C> {
     /// # Errors
     ///
     /// [`OpenError::Storage`] when `SQLite` cannot open the file, put it in
-    /// WAL mode or create the tables, or the database is not one the store can use (among
-    /// them, one whose schema version is not 1, the one version this store
-    /// reads and writes);
+    /// WAL mode or create the tables;
+    /// [`OpenError::Unusable`] when the database is not one this store
+    /// wrote (among them, one whose schema version is not 1, the one
+    /// version this store reads and writes, and a file of an earlier store
+    /// of this crate, which lacks a column);
     /// [`OpenError::SeedMismatch`] as [`seeded_after`](Self::seeded_after)
     /// says. Nothing in the file is changed then.
     pub fn open(self, path: impl AsRef<Path>) -> Result<SqliteStore<C>, OpenError> {
@@ -243,6 +247,7 @@ impl fmt::Display for OpenError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Storage { detail } => write!(formatter, "sqlite: open: {detail}"),
+            Self::Unusable(reason) => write!(formatter, "sqlite: open: {reason}"),
             Self::SeedMismatch {
                 seed,
                 stored: Some(stored),

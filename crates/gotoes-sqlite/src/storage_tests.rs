@@ -17,7 +17,7 @@ use crate::fixture_tests::{
     Blocking, QuoteReceived, integer, live_from, next, quote, quote_received, ready, scope, seq,
     stored_ids,
 };
-use crate::{Error, SqliteStore};
+use crate::{Error, SqliteStore, UnusableDatabase};
 
 /// Makes the metadata of the event at `at` unreadable: its offset is text,
 /// which no read's condition looks at.
@@ -247,6 +247,30 @@ fn given_storage_then_its_text_and_kind() {
     assert!(std::error::Error::source(&error).is_none());
     assert!(error.held_store_error().is_none());
     assert_eq!(error.batch_position(), None);
+}
+
+#[test]
+fn given_unusable_then_its_text_and_kind_are_storage_s() {
+    let error = Error::Unusable(UnusableDatabase::NoCounter);
+
+    assert_eq!(error.to_string(), "sqlite: the sequence counter is missing");
+    assert_eq!(error.kind(), StoreErrorKind::Other);
+    assert!(std::error::Error::source(&error).is_none());
+    assert!(error.held_store_error().is_none());
+    assert_eq!(error.batch_position(), None);
+}
+
+#[test]
+fn given_unusable_when_it_passes_through_the_machinery_then_it_comes_back_as_it_was() {
+    let error = Error::Unusable(UnusableDatabase::NoCounter);
+
+    let local = error.clone().into_local();
+
+    assert!(
+        matches!(local, gotoes_localstore::Error::Store(_)),
+        "{local:?}"
+    );
+    assert_eq!(Error::from_local(local), error);
 }
 
 #[test]
