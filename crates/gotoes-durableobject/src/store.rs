@@ -11,9 +11,7 @@ use worker::Storage;
 
 use crate::alarm::{self, Alarm, AlarmStorage};
 use crate::binding::Sql;
-use crate::common::database::Columns;
-use crate::common::sql::row;
-use crate::common::{Database, Store, erase_expired_at};
+use crate::common::{Database, Store, erase_expired_at, sql};
 use crate::{Error, OpenError, OpenOptions, WorkersClock};
 
 #[cfg(test)]
@@ -21,14 +19,6 @@ mod tests;
 
 #[cfg(test)]
 mod run_tests;
-
-/// The query of the earliest expiry among the stored events, over the
-/// expiry index.
-pub(crate) const EARLIEST_EXPIRY: &str = concat!(
-    "SELECT expires_seconds, expires_nanos FROM ",
-    table!(events),
-    " WHERE expires_seconds IS NOT NULL ORDER BY expires_seconds, expires_nanos LIMIT 1"
-);
 
 /// An event store in one Durable Object's `SQLite` storage.
 ///
@@ -137,21 +127,10 @@ async fn run<D: Database, C: Clock, S: AlarmStorage>(
     }
 }
 
-/// The earliest expiry among the stored events, `None` when none has one.
-/// It is decoded as every stored time is (`common::sql::row::at`), at the
-/// offset 0: the alarm needs its instant only.
+/// The earliest expiry among the stored events, `None` when none has one
+/// (`common::sql::earliest_expiry`, with no bound).
 fn earliest_expiry<D: Database + ?Sized>(database: &D) -> Result<Option<OffsetDateTime>, Error> {
-    let Some(row) = database.query(EARLIEST_EXPIRY, &[])?.into_iter().next() else {
-        return Ok(None);
-    };
-    let mut columns = Columns::new(row);
-    let expires = (columns.integer()?, columns.integer()?, 0);
-    row::at(expires).map(Some).map_err(|error| match error {
-        Error::Storage { detail } => Error::Storage {
-            detail: format!("the earliest expiry is not a time: {detail}"),
-        },
-        other => other,
-    })
+    sql::earliest_expiry(database, None)
 }
 
 impl<C> Clone for DurableObjectStore<C> {

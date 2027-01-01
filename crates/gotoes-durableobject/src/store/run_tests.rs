@@ -18,11 +18,12 @@ use gotoes_testkit::{ManualClock, ready_now};
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
-use super::{EARLIEST_EXPIRY, run};
+use super::run;
 
 mod limit_tests;
 use crate::Error;
 use crate::alarm::{self, Alarm, AlarmStorage};
+use crate::common::sql::read::EARLIEST_EXPIRY;
 use crate::common::{Database, Row, Settings, Store, Value};
 
 /// The time of every run.

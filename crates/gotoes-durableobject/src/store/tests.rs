@@ -6,8 +6,9 @@ use std::sync::{Arc, Mutex};
 
 use time::macros::datetime;
 
-use super::{EARLIEST_EXPIRY, earliest_expiry};
+use super::earliest_expiry;
 use crate::Error;
+use crate::common::sql::read::EARLIEST_EXPIRY;
 use crate::common::{Database, Row, Value};
 
 /// A database that answers every query with `rows` and records the

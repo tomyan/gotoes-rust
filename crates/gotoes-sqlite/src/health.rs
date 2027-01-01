@@ -15,8 +15,7 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 
 use crate::Error;
-use crate::common::database::{Columns, Database, Value};
-use crate::common::sql::row;
+use crate::common::sql;
 
 #[cfg(test)]
 mod tests;
@@ -27,16 +26,6 @@ mod text;
 /// hour. Go's `erasureOverdueAlert`, which it says was chosen, not
 /// measured: sixty runs of the loop (founder decision 2026-10-14).
 const ERASURE_OVERDUE_ALERT: Duration = Duration::from_hours(1);
-
-/// The earliest expiry before a time, of the events whose expiry is set,
-/// over the expiry index. Go: the `min(erasure_expires_at)` of
-/// `erasureOverdue`.
-const OLDEST_DUE: &str = concat!(
-    "SELECT expires_seconds, expires_nanos FROM ",
-    table!(events),
-    " WHERE expires_seconds IS NOT NULL AND (expires_seconds, expires_nanos) < (?1, ?2)
-     ORDER BY expires_seconds, expires_nanos LIMIT 1"
-);
 
 /// The erasure runs' report: the problem of the failed runs since the last
 /// run that succeeded, the `erasure_overdue` condition, and when the
@@ -162,13 +151,6 @@ fn alerting(overdue: Option<Duration>, previous: Duration, lasted: Duration) -> 
 /// `erasureOverdue` returns 0 then. Go: `erasureOverdue`.
 pub(crate) fn overdue(connection: &Connection, now: OffsetDateTime) -> Result<Duration, Error> {
     let before = erasable_before(now);
-    let (seconds, nanos, _) = row::time(before);
-    let parameters = [Value::Integer(seconds), Value::Integer(nanos)];
-    let answer = Database::query(connection, OLDEST_DUE, &parameters)?;
-    let Some(oldest) = answer.into_iter().next() else {
-        return Ok(Duration::ZERO);
-    };
-    let mut columns = Columns::new(oldest);
-    let oldest = row::at((columns.integer()?, columns.integer()?, 0))?;
-    Ok((before - oldest).unsigned_abs())
+    let oldest = sql::earliest_expiry(connection, Some(before))?;
+    Ok(oldest.map_or(Duration::ZERO, |oldest| (before - oldest).unsigned_abs()))
 }

@@ -11,7 +11,7 @@ use super::merge::Merged;
 use super::row::{self, COLUMNS};
 use super::select::{Order, SchemaTypes, statements};
 use crate::Error;
-use crate::common::database::{Database, Value};
+use crate::common::database::{Columns, Database, Value};
 
 /// What a query selects that a statement can say, apart from its start's
 /// lower bound and the time: its filters, its `to_seq`, and the time a
@@ -58,6 +58,24 @@ pub(crate) struct Candidates<'c> {
     pub(crate) after: Option<Seq>,
     pub(crate) now: OffsetDateTime,
 }
+
+/// The query of the earliest expiry among the stored events, over the
+/// expiry index: what the Durable Object store sets its alarm from.
+pub(crate) const EARLIEST_EXPIRY: &str = concat!(
+    "SELECT expires_seconds, expires_nanos FROM ",
+    table!(events),
+    " WHERE expires_seconds IS NOT NULL ORDER BY expires_seconds, expires_nanos LIMIT 1"
+);
+
+/// The query of the earliest expiry before a time, over the expiry index:
+/// what the `SQLite` store measures a failed erasure run's overdue age
+/// from. Go: the `min(erasure_expires_at)` of `erasureOverdue`.
+const EARLIEST_EXPIRY_BEFORE: &str = concat!(
+    "SELECT expires_seconds, expires_nanos FROM ",
+    table!(events),
+    " WHERE expires_seconds IS NOT NULL AND (expires_seconds, expires_nanos) < (?1, ?2)
+     ORDER BY expires_seconds, expires_nanos LIMIT 1"
+);
 
 const BY_SEQ: &str = "WHERE seq = ?1";
 const DUE: &str = "WHERE expires_seconds IS NOT NULL AND (expires_seconds, expires_nanos) < (?1, ?2) ORDER BY seq";
@@ -141,6 +159,37 @@ pub(crate) fn due<D: Database + ?Sized, T>(
         parameters: vec![Value::Integer(seconds), Value::Integer(nanos)],
     };
     run(database, &[statement], Order::Oldest, read)
+}
+
+/// The earliest expiry among the stored events, or among those whose
+/// expiry is before `before` when it is given; `None` when there is none.
+/// It is decoded as every stored time is ([`row::at`]), at the offset 0:
+/// the callers need its instant only. A stored expiry that is not a time
+/// is a [`Error::Storage`] whose detail says so; a failed query is the
+/// query's error.
+pub(crate) fn earliest_expiry<D: Database + ?Sized>(
+    database: &D,
+    before: Option<OffsetDateTime>,
+) -> Result<Option<OffsetDateTime>, Error> {
+    let answer = match before {
+        None => database.query(EARLIEST_EXPIRY, &[])?,
+        Some(before) => {
+            let (seconds, nanos, _) = row::time(before);
+            let parameters = [Value::Integer(seconds), Value::Integer(nanos)];
+            database.query(EARLIEST_EXPIRY_BEFORE, &parameters)?
+        }
+    };
+    let Some(earliest) = answer.into_iter().next() else {
+        return Ok(None);
+    };
+    let mut columns = Columns::new(earliest);
+    let expires = (columns.integer()?, columns.integer()?, 0);
+    row::at(expires).map(Some).map_err(|error| match error {
+        Error::Storage { detail } => Error::Storage {
+            detail: format!("the earliest expiry is not a time: {detail}"),
+        },
+        other => other,
+    })
 }
 
 /// `read` called with the rows of `statements`, each in `order`, merged.

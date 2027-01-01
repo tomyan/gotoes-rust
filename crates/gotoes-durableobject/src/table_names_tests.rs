@@ -17,9 +17,9 @@ use serde_json::value::RawValue;
 use time::macros::datetime;
 
 use crate::Error;
+use crate::common::sql::read::EARLIEST_EXPIRY;
 use crate::common::sql::{self, Candidates, Conditions};
 use crate::common::{Database, Row, Value, prepare};
-use crate::store::EARLIEST_EXPIRY;
 
 /// The time of every read.
 const NOW: time::OffsetDateTime = datetime!(2027-03-03 12:00 UTC);

@@ -1,11 +1,8 @@
 //! Every SQL statement the store runs, and the conversion of a row to an
-//! [`Event`]. Nothing else in the library code names a table or a column,
-//! apart from the Durable Object store's query of the earliest expiry
-//! (`EARLIEST_EXPIRY` in `gotoes-durableobject/src/store.rs`), which the
-//! `SQLite` store does not run and so cannot be here; the tests do. Each
-//! statement's text is a constant for its shape, with bound parameters,
-//! run on a [`Database`], so that the `SQLite` store and the Durable Object
-//! store run the same statements.
+//! [`Event`]. Nothing else in the library code names a table or a column;
+//! the tests do. Each statement's text is a constant for its shape, with
+//! bound parameters, run on a [`Database`], so that the `SQLite` store and
+//! the Durable Object store run the same statements.
 //!
 //! The events are in one table whose `seq` is the row id, each field of
 //! the metadata in columns of its own (`row`), so that it reads back
@@ -34,7 +31,9 @@ pub(crate) mod row;
 mod schema;
 pub(crate) mod select;
 
-pub(crate) use read::{Candidates, Conditions, accepted, boundary, due, event, newest, oldest};
+pub(crate) use read::{
+    Candidates, Conditions, accepted, boundary, due, earliest_expiry, event, newest, oldest,
+};
 pub(crate) use schema::{
     SCHEMA_VERSION, check_tables, check_version_table, counter, create_tables, highest,
     holds_events, insert_counter, insert_version, version,
