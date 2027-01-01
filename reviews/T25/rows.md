@@ -1,9 +1,13 @@
-Commit: a1496bda53d0cd2296efe48ea21b5aa37e140caf
-Verdict: fail
+Commit: 02b0210521f70bd7cec747b0071194f948764a98
+Verdict: pass
 
-Rows review of slice T25 (founder decision 24), confirm pass: the section "A
-future polled once (slice T25)", `MAPPING.md` lines 1458-1465 at `a1496bda`,
-against the first round (this file at `a1496bda`, reviewing `e86eae17`).
+Rows review of slice T25 (founder decision 24), third pass, at `02b02105`:
+the section "A future polled once (slice T25)", `MAPPING.md` lines 1458-1465.
+`git diff a1496bda 02b02105 -- MAPPING.md` is empty, so the rows are those of
+the second pass (at `a1496bda`, whose findings are kept below); this pass
+checks the second pass's one finding against the new `TIDY.md` section. The
+code changes in `02b02105` are outside a rows review and were not reviewed
+here.
 Read-only for the repository: nothing in it was built or run. Two questions of
 fact about rustc and clippy were settled by compiling a probe file of a few
 lines with the workspace's toolchain (1.97.0) in a scratch directory, since
@@ -47,7 +51,7 @@ deleted; they are noted where used.
    `seq` has at `crates/gotoes-testkit/src/helpers.rs:9-11`), so no `#[expect]`
    is needed.
 
-## Finding
+## Second-pass finding (answered at `02b02105`)
 
 1. `MAPPING.md:1460`, "It is left to the tidy slice after DO3 (`TIDY.md`)",
    and "the tidy slice after DO3 replaces it", point to a record that does not
@@ -62,6 +66,20 @@ deleted; they are noted where used.
    record both leftovers in `TIDY.md` entry 12 (or a new entry), naming when
    they are done, or reword the row to say that slice T25's commit adds that
    record. Low; it is a statement that is not true at the reviewed commit.
+
+   Answered at `02b02105`: `TIDY.md` now ends with "2027-01-01, slice T25"
+   (`TIDY.md:2008-2012`), which records both leftovers for "the tidy slice
+   after DO3 lands": item 1, `fn now` in
+   `gotoes-durableobject/src/stream/tests.rs` (present at `:49`) becoming
+   `gotoes_testkit::ready_now`; item 2, `quote_event(seq)`, naming the two
+   copies with the same body (`fn quote` at
+   `gotoes-sqlite/src/common/append/tests.rs:15` and
+   `gotoes-durableobject/src/stream/tests.rs:20`, both present). The row's
+   citation of `TIDY.md` is now true. "The tidy slice after DO3" is still not
+   a slice named in `PLAN.md`, but `TIDY.md` is where tidy work is recorded
+   and the section now says what it takes, so this is not a finding.
+
+No finding remains.
 
 ## Checked afresh and found sound
 
