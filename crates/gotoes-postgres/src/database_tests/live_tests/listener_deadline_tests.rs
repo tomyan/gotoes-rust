@@ -80,10 +80,10 @@ impl Listening {
     /// The store's pending sleeps while the listener is connected and
     /// waiting, once the erasure loop, a task `start` spawns, has asked
     /// for its first wait (`gotoes::expired_erasure::INTERVAL`, with the
-    /// clock not yet moved), within [`REPORTED`](super::REPORTED): the count
-    /// [`connect_time_read`] waits for after a reconnect. Called after
-    /// [`started`](Self::started), which returns once the listener has
-    /// read its connect time.
+    /// clock not yet moved), within [`REPORTED`](super::REPORTED): the
+    /// count [`connect_time_read`] waits for after a reconnect. Called
+    /// after [`started`](Self::started), which returns once the listener
+    /// has read its connect time.
     pub(super) async fn idle_sleeps(&self) -> usize {
         let erasing = polled(|| {
             self.clock
@@ -374,16 +374,17 @@ pub(super) async fn listening_again(listening: &Listening) {
     assert!(reached.is_ok(), "the reconnect listens again");
 }
 
-/// Waits, within [`REPORTED`](super::REPORTED), until the store's clock has `idle` pending
-/// sleeps again, `idle` being [`Listening::idle_sleeps`]: the reconnect
-/// has read its connect time.
+/// Waits, within [`REPORTED`](super::REPORTED), until the store's clock
+/// has `idle` pending sleeps again, `idle` being
+/// [`Listening::idle_sleeps`]: the reconnect has read its connect time.
 /// [`listening_again`] returns once the server runs the `LISTEN`, which can
 /// be before the listener has read the reply; the attempt's deadline sleep
 /// (`ATTEMPT_DEADLINE`) is dropped when the attempt returns, in the same
 /// poll as `keep` reads `connected_at` (`listener/keep.rs`, no `await`
 /// between), so once the count is back at `idle` the connect time has been
 /// read and the clock can be moved (factoring finding 174). The reply is
-/// read within a poll or two of the `LISTEN`, as [`REPORTED`](super::REPORTED) allows.
+/// read within a poll or two of the `LISTEN`, as
+/// [`REPORTED`](super::REPORTED) allows.
 pub(super) async fn connect_time_read(listening: &Listening, idle: usize) {
     let read = polled(|| (listening.clock.pending_sleeps() == idle).then_some(())).await;
     assert!(
