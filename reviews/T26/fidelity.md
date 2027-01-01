@@ -1,7 +1,47 @@
-Commit: 07bcfe8e6cf9d67910566778fbd4ea8028e0a24c
+Commit: 67764248c5d6522a2ffdac0705d717294dc38614
 Verdict: pass
 
-# Fidelity review, slice T26
+# Fidelity review, slice T26, round 2
+
+Base 0de3613e (origin/main, merged into the slice). Go reference
+gotoesdev/gotoes at 8fb72a1. Reviewed with `git diff 0de3613e 67764248`
+for the whole slice and `git diff 07bcfe8e 67764248` for the changes since
+round 1. I did not build or run tests in this round. The deep gate log at
+67764248 (`/tmp/claude-0/s/998460182045/scratchpad/deep-67764248.log`)
+shows 3559 tests run and 3559 passed, the workers stage with every check
+passed, the mutation gate with 17 mutants (10 caught, 7 unviable), and
+"deep gate passed".
+
+## Changes since round 1 (07bcfe8e to 67764248)
+
+| Commit | Change | Status |
+|---|---|---|
+| 0306b4f | `store/tests.rs`: adds `given_nanoseconds_outside_a_second_then_it_is_a_storage_error_naming_the_time`, which requires the exact error `the earliest expiry is not a time: the time 1800000000.{nanos} at 0 is out of range` for -1 and 1,000,000,000. | added; closes round 1's note 2 |
+| 0306b4f | `store/run_tests.rs`: adds `given_the_fired_alarm_gone_when_run_then_the_next_alarm_is_set_after_reading_it_again`, `given_a_refused_alarm_when_run_then_the_refusal_is_returned_and_the_due_quote_is_erased` and `given_a_failed_run_and_a_refused_retry_then_the_runs_error_is_returned`. The fake `AlarmSet` gains a `refusing` flag, false by default, so the existing tests that use it behave as before. Each new test compares the exact `Result` and the alarm's state. The header now also names V3 to V5 of `reviews/T26/adversary.md`. | added; no existing line of assertion changed |
+| cb8e580 | `scripts/workers-check.mjs`: the version check waits for `close` (the whole output read) in place of `exit`; `calls` now fails hard when any stage of `STAGES` has no calls listed, where before it failed only when `check` had none. `.cargo/mutants.toml` and `FACTORY.md`: comment and prose only. | runner strengthened; no call lost |
+| 6776424 | `TIDY.md`: entry 2 names the new test; entry 4 records round 1's reviews and their fixes. | records only |
+
+No test file lost a line of assertion between 07bcfe8e and 67764248: the
+only removed lines in `crates/` are the old header line of
+`run_tests.rs` and the old doc comment of `AlarmSet`.
+
+## Test inventory, base against head
+
+I compared the names of the `#[test]` and `#[tokio::test]` functions under
+`crates/` and `tests/` at the base, at round 1 and at the head: 3153,
+3161 and 3165. No test was removed or renamed. The 12 added tests are the 8
+listed for round 1 below and the 4 from 0306b4f above.
+
+## Round 1's findings, kept where they still hold
+
+The rest of this report is round 1's, at 07bcfe8e. The files it covers did
+not change after 07bcfe8e except `store/run_tests.rs`, `store/tests.rs` and
+`scripts/workers-check.mjs`, described above, so its tables still hold at
+67764248. Its note 2 is now closed (see "Rust tests and behaviour with no
+Go support" at the end).
+
+
+## Round 1 report (07bcfe8e)
 
 Base 0de3613e (origin/main, merged into the slice). Go reference
 gotoesdev/gotoes at 8fb72a1. Reviewed with `git diff 0de3613e 07bcfe8e`.
@@ -13,7 +53,7 @@ worktree and target directory were removed afterwards.
 - `gotoes-postgres`, all targets, with the throwaway cluster from `scripts/test-postgres`: 992 run, 992 passed (this includes the new L6 listener test).
 - The workers stage (wrangler and workerd) was not run in this review.
 
-## Test inventory, base against head
+### Test inventory, base against head
 
 I compared the names of the `#[test]` and `#[tokio::test]` functions under
 `crates/` at the base and at the head: 3153 at the base, 3161 at the head.
@@ -28,7 +68,7 @@ No test was removed or renamed. The 8 added tests are:
 - `given_a_future_that_wakes_itself_and_is_ready_then_its_output_is_returned` (gotoes-testkit helpers/tests.rs)
 - `given_a_reconnect_whose_handshake_took_5_s_when_it_is_lost_4_s_later_then_the_next_reconnect_comes_6_s_later` (gotoes-postgres listener_reconnect_tests.rs)
 
-## Moved and changed test files, checked line by line
+### Moved and changed test files, checked line by line
 
 | File | Change | Status |
 |---|---|---|
@@ -44,7 +84,7 @@ No test was removed or renamed. The 8 added tests are:
 | `tests/worker/src/checks/faults.rs` | `retry` used to check `Err(Error::Storage { .. })`. It now requires the exact detail `Invalid column type Real at index: 1, name: expires_nanos`. `alarm_refused` is added. | strengthened; added |
 | `tests/worker/src/checks/columns.rs` | Only a comment path changed. | unchanged |
 
-## Go tests named in the moved files' headers
+### Go tests named in the moved files' headers
 
 `select_tests.rs` names `postgresstore/query_builder_test.go`,
 `query_builder_latest_schema_test.go` and `query_builder_time_test.go`.
@@ -68,8 +108,16 @@ no Go counterpart, and each header says so.
 
 Missing: none. Weakened: none.
 
-## Rust tests and behaviour with no Go support (for the record)
+### Rust tests and behaviour with no Go support (for the record)
 
 1. The workers check `alarm-refused` (`faults.rs`) requires that an append whose expiry is after 2189 is refused with `Error::Storage` and stores nothing. Neither a Go test nor Go source covers this: Go has no Durable Object store, and the memory, SQLite and PostgreSQL stores accept such an event. The check pins the current behaviour of an open founder question (TIDY.md, "2027-01-01, slice T26", new entry 1). Its doc comment says it does not settle that question. If the founder changes the behaviour, this check must change with it.
 2. This commit also changes behaviour without a test. `earliest_expiry` now decodes through `row::at`, so a stored `expires_nanos` outside 0 to 999,999,999 is refused; before, it was added to the seconds (TIDY.md, same entry, new entry 2). Only the Durable Object store is affected, and Go has no counterpart. The existing test in `store/tests.rs` still checks the "the earliest expiry is not a time" prefix, but no test covers the new out-of-range refusal. This does not count as a fidelity failure. It is a gap for the adversary and mutation reviews.
 3. The new tests in `store/run_tests.rs` and `table_names_tests.rs`, the kit test and the L6 listener test each say "Not in Go" or "No Go test". Each tests the Rust code's own mechanism (the alarm's re-arm, the table prefix, `ready_now`, when the connect time is read), as its TIDY entry records.
+
+## Rust tests and behaviour with no Go support, at 67764248
+
+1. Unchanged from round 1: the workers check `alarm-refused` requires that an append whose expiry is after 2189 is refused with `Error::Storage` and stores nothing. No Go test or Go source supports this (Go has no Durable Object store; its memory, SQLite and PostgreSQL stores accept such an event). It pins the current behaviour of an open founder question, `TIDY.md`, "2027-01-01, slice T26", new entry 1, and its doc comment says it does not settle it. If the founder changes the behaviour, the check must change with it.
+2. Closed: the earliest expiry's refusal of nanoseconds outside 0 to 999,999,999 is now tested, with the exact error, by `given_nanoseconds_outside_a_second_then_it_is_a_storage_error_naming_the_time`. It is Rust's own decoding (the Durable Object store; no Go counterpart), recorded in `TIDY.md` new entry 2, and it matches every other read of a stored time through `row::at`.
+3. The three new `run_tests.rs` tests fix Rust's own choices for the erasure run: when the fired alarm is gone the next alarm is still set; when only the alarm set is refused, the erasure stays committed and the refusal is returned; when the run fails and the retry's alarm is also refused, the run's error is returned, not the retry's. Go erases on a fixed interval and has none of this. The header says "Not in Go", and `TIDY.md` new entry 4 records them as the fixes for V3 to V5. None contradicts Go.
+
+Missing: none. Weakened: none. Verdict: pass.
