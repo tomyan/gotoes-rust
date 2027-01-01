@@ -113,10 +113,8 @@ mod query;
 #[cfg(test)]
 mod reads_tests;
 #[cfg(test)]
-#[path = "common/sql/row_tests.rs"]
 mod row_tests;
 #[cfg(test)]
-#[path = "common/sql/select_tests.rs"]
 mod select_tests;
 #[cfg(test)]
 mod storage_tests;
@@ -124,8 +122,6 @@ mod store;
 mod stream;
 mod traits;
 
-#[cfg(test)]
-use common::sql::{event, insert, read, row, select};
 pub use error::Error;
 pub use lifecycle::StartError;
 pub use open::{OpenError, OpenOptions};

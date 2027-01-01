@@ -13,9 +13,9 @@ use gotoes::{Filter, Owners, Seq};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-use super::read::{Candidates, Conditions};
-use super::row::COLUMNS;
-use super::select::{Order, SchemaTypes, Statement, statements};
+use crate::common::sql::read::{Candidates, Conditions};
+use crate::common::sql::row::COLUMNS;
+use crate::common::sql::select::{Order, SchemaTypes, Statement, statements};
 
 const NOW: OffsetDateTime = datetime!(2027-03-03 12:00:00.000000250 UTC);
 

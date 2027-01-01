@@ -10,9 +10,9 @@ use rusqlite::Connection;
 use serde_json::value::RawValue;
 use time::{OffsetDateTime, PrimitiveDateTime, UtcOffset};
 
-use super::{event, insert};
 use crate::Error;
 use crate::common::prepare;
+use crate::common::sql::{event, insert};
 
 fn database() -> Connection {
     let mut connection = Connection::open_in_memory().expect("a database");
