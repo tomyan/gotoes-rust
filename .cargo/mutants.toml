@@ -13,8 +13,10 @@ additional_cargo_test_args = ["--no-fail-fast"]
 #   this crate's tests, which do not run it;
 # - the functions that run only on Workers (the calls into the object's
 #   storage, its alarm and setTimeout, and the trait methods that need a
-#   store on that storage): no native test reaches them, and nothing runs on
-#   wasm32 in the gate (TIDY.md, "2026-12-31, slice DO2").
+#   store on that storage): no native test reaches them. The workers stage
+#   runs them in workerd (slice DO3), but cargo-mutants runs a mutant's
+#   tests with cargo or nextest only, so it cannot run that stage (TIDY.md,
+#   "2026-12-31, slice DO2" and "2027-01-01, slice DO3").
 exclude_re = [
   'gotoes-durableobject/src/\.\./',
   'gotoes-durableobject/src/alarm/storage\.rs:.*(<impl AlarmStorage for ObjectStorage>::|scheduled -> )',

@@ -22,9 +22,11 @@ TEST_ATTRIBUTE_PATTERN='#!?\[.*\b(test|rstest|proptest|test_case|quickcheck)\b|\
 
 # is_factory_file PATH: the gate's own configuration. Only a factory: commit
 # may change it, so that a refactoring cannot loosen the checks it runs under.
+# package.json and package-lock.json pin the workers stage's wrangler.
 is_factory_file() {
   case "$1" in
     scripts/*|.github/*|.config/*|.cargo/*|.claude/*|deny.toml|rust-toolchain.toml) return 0 ;;
+    package.json|package-lock.json) return 0 ;;
     clippy.toml|.clippy.toml|rustfmt.toml|.rustfmt.toml) return 0 ;;
     */clippy.toml|*/.clippy.toml|*/rustfmt.toml|*/.rustfmt.toml) return 0 ;;
     *) return 1 ;;

@@ -6,7 +6,8 @@
 #   scripts/check full   fast + docs, doc tests, dependencies,
 #                        gotoes, gotoes-localstore and
 #                        gotoes-durableobject built and
-#                        linted for wasm32                     (before review)
+#                        linted for wasm32, and the Durable
+#                        Object store's checks in workerd      (before review)
 #   scripts/check deep   full + commit rules, mutation gate    (pre-push, CI)
 #
 # Success is the exit code: 0 only when every stage of the level passed.
@@ -84,6 +85,15 @@ TOML
   return "$status"
 }
 stage "wasm lints" wasm_lints
+
+# The Durable Object store run in workerd, the Workers runtime, under
+# Miniflare: scripts/workers-check.mjs builds the test Worker in
+# crates/gotoes-durableobject/tests/worker and calls each of its checks
+# (founder decision 114; FACTORY.md, "What each stage enforces"). It fails
+# when Node, the wrangler of package-lock.json (`npm ci`) or worker-build
+# 0.10.0 is missing. Its own waits have deadlines; fifteen minutes covers the
+# ten the build may take and the rest, which took under 10 s (slice DO3).
+stage "workers" timeout --foreground 900 node scripts/workers-check.mjs
 [ "$level" = full ] && { echo "full gate passed"; exit 0; }
 
 stage "commit rules" scripts/commit-check
