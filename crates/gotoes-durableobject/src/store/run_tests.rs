@@ -8,7 +8,7 @@
 //! each call at once.
 //! These are the wrong implementations N16, N2, N4 and N17 of
 //! `reviews/DO3/adversary.md`, round 2 (`TIDY.md`, "2027-01-01, slice
-//! DO3", item 14).
+//! DO3", item 14), and V3 to V5 of `reviews/T26/adversary.md`, round 1.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -190,15 +190,24 @@ impl Database for Quotes {
     }
 }
 
-/// The object's alarm as a fake storage holds it: answered at once.
+/// The object's alarm as a fake storage holds it: answered at once, each
+/// set refused while `refusing` holds.
 #[derive(Default)]
 struct AlarmSet {
     at: Mutex<Option<i64>>,
+    refusing: std::sync::atomic::AtomicBool,
 }
 
 impl AlarmSet {
     fn at(&self) -> Option<i64> {
         *self.at.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Refuses every later set, as the platform refuses a time it does not
+    /// take.
+    fn refuse(&self) {
+        self.refusing
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Deletes the alarm, as the platform does once it has fired.
@@ -213,6 +222,11 @@ impl AlarmStorage for Arc<AlarmSet> {
     }
 
     async fn set(&self, at: i64) -> Result<(), Error> {
+        if self.refusing.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(Error::Storage {
+                detail: "alarm refused".to_owned(),
+            });
+        }
         *self.at.lock().unwrap_or_else(PoisonError::into_inner) = Some(at);
         Ok(())
     }
@@ -317,4 +331,59 @@ fn given_the_fired_alarm_gone_and_a_refused_read_when_run_then_the_alarm_is_retr
     );
     assert_eq!(store.database().stored(), [later]);
     assert_eq!(set.at(), alarm::retry_at(NOW));
+}
+
+#[test]
+fn given_the_fired_alarm_gone_when_run_then_the_next_alarm_is_set_after_reading_it_again() {
+    let (due, later) = due_and_later();
+    let (store, alarm, set) = store(Quotes::new(vec![due, later], Refuse::Nothing));
+    let fired = alarm::alarm_at(NOW - Duration::minutes(6)).expect("an alarm");
+    ready_now(alarm.ask(fired)).expect("the alarm set");
+    set.delete();
+
+    let next = ready_now(run(&store, &alarm));
+
+    let at = alarm::alarm_at(later.expires).expect("an alarm");
+    assert_eq!(next, Ok(alarm::time_of(at)));
+    assert_eq!(set.at(), Some(at));
+}
+
+#[test]
+fn given_a_refused_alarm_when_run_then_the_refusal_is_returned_and_the_due_quote_is_erased() {
+    let (due, later) = due_and_later();
+    let (store, alarm, set) = store(Quotes::new(vec![due, later], Refuse::Nothing));
+    set.refuse();
+
+    let next = ready_now(run(&store, &alarm));
+
+    assert_eq!(
+        next,
+        Err(Error::Storage {
+            detail: "alarm refused".to_owned()
+        })
+    );
+    assert_eq!(store.database().stored(), [later]);
+    assert_eq!(set.at(), None);
+}
+
+#[test]
+fn given_a_failed_run_and_a_refused_retry_then_the_runs_error_is_returned() {
+    for (refuse, detail) in [
+        (Refuse::Delete, "delete refused"),
+        (Refuse::EarliestExpiry, "read refused"),
+    ] {
+        let (due, later) = due_and_later();
+        let (store, alarm, set) = store(Quotes::new(vec![due, later], refuse));
+        set.refuse();
+
+        let next = ready_now(run(&store, &alarm));
+
+        assert_eq!(
+            next,
+            Err(Error::Storage {
+                detail: detail.to_owned()
+            })
+        );
+        assert_eq!(set.at(), None);
+    }
 }

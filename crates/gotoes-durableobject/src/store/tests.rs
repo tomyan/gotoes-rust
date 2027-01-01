@@ -94,3 +94,25 @@ fn given_an_expiry_outside_the_times_held_then_it_is_a_storage_error() {
         matches!(earliest_expiry(&database), Err(Error::Storage { detail }) if detail.starts_with("the earliest expiry is not a time")),
     );
 }
+
+// A stored time is decoded as every other read decodes one (`row::at`):
+// nanoseconds outside a second are refused, not added to the seconds
+// (`TIDY.md`, "2027-01-01, slice T26", new entry 2).
+#[test]
+fn given_nanoseconds_outside_a_second_then_it_is_a_storage_error_naming_the_time() {
+    for nanos in [-1, 1_000_000_000] {
+        let database = Answering::new(vec![vec![
+            Value::Integer(1_800_000_000),
+            Value::Integer(nanos),
+        ]]);
+
+        assert_eq!(
+            earliest_expiry(&database),
+            Err(Error::Storage {
+                detail: format!(
+                    "the earliest expiry is not a time: the time 1800000000.{nanos} at 0 is out of range"
+                ),
+            }),
+        );
+    }
+}
