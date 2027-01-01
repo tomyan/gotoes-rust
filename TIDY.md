@@ -1955,6 +1955,44 @@ Slice DO3 runs the Durable Object store in workerd under Miniflare (founder deci
 11. **The runner lists the checks a second time (for a later slice).** The Worker's table (`checks.rs`, `CHECKS`) and the runner's lists (`CHECKS`, `ALARMS` and the reopen calls) are written separately: a check added to the Worker and not to the runner does not run, and nothing refuses it. A route that lists the Worker's checks, compared by the runner with its own, would close it.
 12. **The fast gate failed on 2027-01-01 from a date in a server test (for the record).** `gotoes-server`'s `given_the_optional_fields_when_appended_then_the_store_holds_each` appended an event expiring at 2027-01-01 00:00 UTC, which the store then hid as expired. `main` had already moved it to 2099 (`c0219b4`, factoring finding 190); slice DO3 started on that commit. `crates/gotoes/src/encoded_payload/tests.rs` holds the same time as a value only.
 13. **What the workers stage cannot reach (for the lead; `reviews/DO3/adversary.md`, round 1).** The first adversary round found nine wrong implementations the tests accepted; the checks `rollback` and `retry`, and the stricter `append`, `clock` and `integers`, refuse V12, V16, V18, V19b, V24 and V26. Three class (b) variants are out of the stage's reach. V11 and V25: a refused `getAlarm` read as no alarm, and a refused `setAlarm` ignored. No way was found to make workerd refuse either call, and the alarm's decisions on a refused call are tested natively against the fake storage (`alarm/tests.rs`), which does not run the two storage calls themselves. V20: a sleep that ends after its first step, which only a sleep over about 24.8 days (`i32::MAX` milliseconds) reaches; no check can wait that long, and a native test would need the step loop written over a delay source a test supplies, which touches the rule against test-only behaviour in library code.
+14. **The adversary's round 2 was capped (`reviews/DO3/adversary.md`, verdict `capped` at `deb4d57`; for a later slice).** One class (a) and eight class (b) variants still pass nextest and the workers stage. The first four can be refused by new workers checks (a `BEFORE DELETE` trigger, `deleteAlarm`, a due event beside a later one); the last five are those item 13 names as out of the stage's reach. The report's entries:
+   1. **N16, class (a)** (`reviews/DO3/adversary.md`, round 2): `run_alarm`
+      reading the next expiry before the erasure returns a past time and fires
+      the alarm twice on every run that erases something. Test that would
+      refuse it: a workers check that stores a due event and one expiring in an
+      hour, calls `run_alarm`, and requires `Ok(Some(alarm_for(hour)))`.
+   2. **N2, class (b)** (`reviews/DO3/adversary.md`, round 2): the retry after
+      a failed run asked for with `ask` in place of `rearm`, so no retry is set
+      once the fired alarm is gone. Test that would refuse it: `retry` with the
+      store's alarm deleted (`deleteAlarm`) before `run_alarm`, requiring the
+      alarm one `INTERVAL` on.
+   3. **N4, class (b)** (`reviews/DO3/adversary.md`, round 2): the erasure's
+      error ignored, so a failed erasure is `Ok`. Test that would refuse it: a
+      workers check in which a `BEFORE DELETE` trigger refuses the erasure,
+      requiring `Error::Storage`.
+   4. **N17, class (b)** (`reviews/DO3/adversary.md`, round 2): the erasure's
+      error returned with `?` before the retry is set. Test that would refuse
+      it: the check of entry 3, with the alarm deleted beforehand, also
+      requiring the alarm one `INTERVAL` on.
+   5. **V11, class (b)** (`reviews/DO3/adversary.md`, rounds 1 and 2): a
+      refused `getAlarm` read as no alarm. Test that would refuse it: a check
+      in which `getAlarm` throws. None can be written in workerd today
+      (TIDY.md "2027-01-01, slice DO3" item 13).
+   6. **V25, class (b)** (`reviews/DO3/adversary.md`, rounds 1 and 2): a
+      refused `setAlarm` ignored. Test that would refuse it: a check in which
+      `setAlarm` throws (as for entry 5).
+   7. **N11, class (b)** (`reviews/DO3/adversary.md`, round 2): an append
+      ignoring a refused alarm. Test that would refuse it: the check of entry 6
+      run on an append with an erasure time, requiring `Error::Storage` and
+      nothing stored.
+   8. **V20, class (b)** (`reviews/DO3/adversary.md`, rounds 1 and 2): a sleep
+      that ends after its first step. Test that would refuse it: a native test
+      of the step loop over a delay source a test supplies (a founder decision,
+      item 13).
+   9. **N8, class (b)** (`reviews/DO3/adversary.md`, round 2): a sleep that
+      hands `setTimeout` everything left in one step, above `i32::MAX` ms.
+      Test that would refuse it: the native test of entry 8.
+15. **The reviewers' notes that do not block (for a later slice).** (a) `FACTORY.md`'s list of the workers runner's deadlines leaves out the 30 s version-check deadline, and when a `wrangler --version` passes it, the kill reaches wrangler's launcher and not the Node process it starts (`reviews/DO3/cold.md`). (b) `retry` matches `Error::Storage` without its detail, and `rollback` matches only `quote-2 refused` within it (`reviews/DO3/fidelity.md`). (c) Not checked in workerd and not on the brief's list: the store's `Clone`, the schema version's refusals, `start_after` on this store's streams, an exception caught as `OpenError::Storage`; all but `Clone` run through `gotoes-sqlite`'s shared tests or natively (`reviews/DO3/fidelity.md`). (d) One workers run in the adversary's review failed with wrangler's "Address already in use": the runner asks the system for a free port, closes it and hands the number to wrangler, so another process can take it in between; a run again passed.
 
 ## 2026-12-30, factoring review ac4b8b2
 
