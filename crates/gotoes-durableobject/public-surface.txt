@@ -82,10 +82,6 @@ src/store.rs: pub struct DurableObjectStore<C = WorkersClock> {
 src/store.rs: impl DurableObjectStore {
 src/store.rs: pub fn open(storage: Storage) -> Result<Self, OpenError> {
 src/store.rs: impl<C: Clock> DurableObjectStore<C> {
-src/store.rs: #[expect(
-src/store.rs: clippy::manual_async_fn,
-src/store.rs: reason = "the signature states that the future is Send, which an async fn does not"
-src/store.rs: )]
 src/store.rs: pub fn run_alarm(&self) -> impl Future<Output = Result<Option<OffsetDateTime>, Error>> + Send {
 src/store.rs: impl<C> Clone for DurableObjectStore<C> {
 src/store.rs: impl<C> fmt::Debug for DurableObjectStore<C> {

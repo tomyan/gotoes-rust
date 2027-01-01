@@ -9,13 +9,16 @@ use gotoes::Clock;
 use time::OffsetDateTime;
 use worker::Storage;
 
-use crate::alarm::{self, Alarm};
+use crate::alarm::{self, Alarm, AlarmStorage};
 use crate::binding::Sql;
 use crate::common::{Database, Store, erase_expired_at};
 use crate::{Error, OpenError, OpenOptions, WorkersClock};
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod run_tests;
 
 /// The query of the earliest expiry among the stored events, over the
 /// expiry index.
@@ -94,28 +97,35 @@ impl<C: Clock> DurableObjectStore<C> {
     /// (the events are erased): either way the alarm is set one
     /// [`gotoes::expired_erasure::INTERVAL`] from now, so that it is tried
     /// again. Also [`Error::Storage`] when the storage refuses the alarm.
-    #[expect(
-        clippy::manual_async_fn,
-        reason = "the signature states that the future is Send, which an async fn does not"
-    )]
     pub fn run_alarm(&self) -> impl Future<Output = Result<Option<OffsetDateTime>, Error>> + Send {
-        async move {
-            let now = self.inner.now();
-            let next = {
-                let mut database = self.inner.database();
-                erase_expired_at(&mut *database, now).and_then(|_| earliest_expiry(&*database))
-            };
-            match next {
-                Ok(next) => {
-                    let next = next.and_then(alarm::alarm_at);
-                    self.alarm.rearm(next).await?;
-                    Ok(next.and_then(alarm::time_of))
-                }
-                Err(error) => {
-                    let _retry_reported_as_the_run = self.alarm.rearm(alarm::retry_at(now)).await;
-                    Err(error)
-                }
-            }
+        run(&self.inner, &self.alarm)
+    }
+}
+
+/// One run of the erasure on `store` and the alarm set after it, as
+/// [`DurableObjectStore::run_alarm`] documents: the erasure first, then the
+/// read of the next expiry, so that an event just erased does not name the
+/// next alarm; on a failure of either, the alarm one
+/// [`INTERVAL`](gotoes::expired_erasure::INTERVAL) from the run's time,
+/// read afresh as after a run.
+async fn run<D: Database, C: Clock, S: AlarmStorage>(
+    store: &Store<D, C>,
+    alarm: &Alarm<S>,
+) -> Result<Option<OffsetDateTime>, Error> {
+    let now = store.now();
+    let next = {
+        let mut database = store.database();
+        erase_expired_at(&mut *database, now).and_then(|_| earliest_expiry(&*database))
+    };
+    match next {
+        Ok(next) => {
+            let next = next.and_then(alarm::alarm_at);
+            alarm.rearm(next).await?;
+            Ok(next.and_then(alarm::time_of))
+        }
+        Err(error) => {
+            let _retry_reported_as_the_run = alarm.rearm(alarm::retry_at(now)).await;
+            Err(error)
         }
     }
 }
