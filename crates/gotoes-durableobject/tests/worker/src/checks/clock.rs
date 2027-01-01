@@ -4,6 +4,8 @@
 
 use std::time::Duration;
 
+use futures_util::FutureExt;
+
 use gotoes::{Clock, SystemClock};
 use gotoes_durableobject::WorkersClock;
 use time::OffsetDateTime;
@@ -20,6 +22,12 @@ const TOLERANCE: Duration = Duration::from_secs(1);
 /// The sleep the check waits: short, and long enough to be measured in
 /// whole milliseconds.
 const SLEEP: Duration = Duration::from_millis(50);
+
+/// How much longer than [`SLEEP`] the sleep may take: it took 0 to 1 ms
+/// longer in slice DO3's runs, and 400 ms leaves room for a loaded machine
+/// while staying under a whole second, so a sleep rounded up to seconds
+/// fails.
+const SLEEP_SLACK: Duration = Duration::from_millis(400);
 
 /// JavaScript's `Date.now()` as a time.
 fn date_now() -> Result<OffsetDateTime, String> {
@@ -63,8 +71,8 @@ fn performance() -> String {
 }
 
 /// `WorkersClock`: its time is `Date.now()`'s; its sleep of 50 ms waits at
-/// least that long on both its monotonic time and `Date`; a sleep of zero
-/// is ready at once.
+/// least that long on both its monotonic time and `Date`, and less than
+/// [`SLEEP_SLACK`] longer; a sleep of zero is ready at its first poll.
 pub(crate) async fn workers() -> Outcome {
     let clock = WorkersClock;
     near_date(clock.now(), "WorkersClock::now")?;
@@ -76,14 +84,16 @@ pub(crate) async fn workers() -> Outcome {
     ensure(waited >= SLEEP, || {
         format!("a sleep of {SLEEP:?} waited {waited:?} by the clock's instant")
     })?;
-    ensure(waited < SLEEP + TOLERANCE, || {
+    ensure(waited < SLEEP + SLEEP_SLACK, || {
         format!("a sleep of {SLEEP:?} waited {waited:?}")
     })?;
     ensure(date_waited >= 50.0, || {
         format!("a sleep of {SLEEP:?} waited {date_waited} ms by Date.now()")
     })?;
     let zero = clock.instant();
-    clock.sleep(Duration::ZERO).await;
+    ensure(clock.sleep(Duration::ZERO).now_or_never().is_some(), || {
+        "a sleep of zero was not ready at its first poll".to_owned()
+    })?;
     near_date(clock.now(), "WorkersClock::now after the sleeps")?;
     let later = clock.instant();
     ensure(later >= zero, || "the clock's instant went back".to_owned())?;

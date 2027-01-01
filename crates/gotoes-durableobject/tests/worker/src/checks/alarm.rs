@@ -32,13 +32,13 @@ const FIRES_AFTER: Duration = Duration::from_millis(1500);
 /// The alarm time, in milliseconds since 1970, of an event that expires at
 /// `expires`: the first whole millisecond after `expires` and the margin
 /// (`MAPPING.md`, Area O, the `run_alarm` row).
-fn alarm_for(expires: OffsetDateTime) -> i64 {
+pub(crate) fn alarm_for(expires: OffsetDateTime) -> i64 {
     let due = expires.unix_timestamp_nanos() + MARGIN.as_nanos().cast_signed();
     i64::try_from(due.div_euclid(1_000_000) + 1).unwrap_or(i64::MAX)
 }
 
 /// `time` in milliseconds since 1970.
-fn millis(time: OffsetDateTime) -> i64 {
+pub(crate) fn millis(time: OffsetDateTime) -> i64 {
     i64::try_from(time.unix_timestamp_nanos().div_euclid(1_000_000)).unwrap_or(i64::MAX)
 }
 

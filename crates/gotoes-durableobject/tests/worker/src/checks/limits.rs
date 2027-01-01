@@ -185,8 +185,9 @@ const ABOVE: i64 = SEQ_LIMIT + 2;
 /// exactly, not rounded to a number. A copy of the store's last row is put
 /// at sequence 2^53 + 1 by the object's own SQL: `AfterSeq(2^53 + 1)`
 /// selects nothing, where a rounded bound would select the copy, and
-/// `AfterSeq(2^53)` reaches the copy, whose sequence the storage cannot
-/// give as an exact number; 2^53 is neither found nor assigned.
+/// `AfterSeq(2^53)` reaches the copy, whose sequence the storage gives as
+/// a number, refused as `Real` in the `seq` column; 2^53 is neither found
+/// nor assigned.
 pub(crate) async fn integers(call: &Call<'_>) -> Outcome {
     let store = call.store;
     let seqs = add_batch(store, quotes(&["quote-1", "quote-2", "quote-3"])).await?;
@@ -210,9 +211,11 @@ pub(crate) async fn integers(call: &Call<'_>) -> Outcome {
         QueryOptions::default().with_start(Start::AfterSeq(two_53)),
     )
     .await;
-    ensure(reached.is_err(), || {
-        format!("AfterSeq(2^53) gave {reached:?}, not the copied row's refusal")
-    })?;
+    let refusal = "a historical read failed: Storage { detail: \"Invalid column type Real at index: 0, name: seq\" }";
+    ensure(
+        reached.as_ref().err().map(String::as_str) == Some(refusal),
+        || format!("AfterSeq(2^53) gave {reached:?}, not the copied row's refusal"),
+    )?;
     unassigned(store, two_53).await?;
     let raw = remove_copy(call.state)?;
     Ok(format!(

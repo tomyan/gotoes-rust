@@ -34,7 +34,7 @@ pub(crate) async fn write(call: &Call<'_>) -> Outcome {
 }
 
 /// The counter's highest sequence given and its seed, as stored.
-fn counter(state: &State) -> Result<(i64, Option<i64>), String> {
+pub(crate) fn counter(state: &State) -> Result<(i64, Option<i64>), String> {
     let rows = sql(
         state,
         "SELECT last_seq, seed FROM gotoes_sequence_counter",

@@ -3,10 +3,11 @@
 
 use futures_util::StreamExt;
 use gotoes::{
-    ConsistentSnapshotStore, EraseScope, EraserStore, EventBatch, EventStore, Filter,
+    ConsistentSnapshotStore, EraseScope, EraserStore, EventBatch, EventStore, Filter, Health,
     HealthReporter, HealthState, QueryOptions,
 };
 use gotoes_durableobject::{DurableObjectStore, Error};
+use time::{Date, Month};
 
 use super::support::{
     Outcome, add, add_batch, ensure, get, quote, read, request, same, seq, within,
@@ -47,8 +48,28 @@ pub(crate) async fn append(store: &DurableObjectStore) -> Outcome {
     ];
     same(read_back, written, "event 3 read back")?;
     assigned(store).await?;
-    same(store.health().state, HealthState::Ok, "the health")?;
+    reported(store)?;
     Ok("sequences 1 to 4 given in order and read back".to_owned())
+}
+
+/// The store's health is `Ok` with no reasons since Go's zero time,
+/// 0001-01-01 00:00 UTC, and its `Debug` is `DurableObjectStore { .. }`,
+/// as their docs say.
+fn reported(store: &DurableObjectStore) -> Result<(), String> {
+    let zero = Date::from_calendar_date(1, Month::January, 1)
+        .map_err(|error| format!("0001-01-01: {error}"))?
+        .midnight()
+        .assume_utc();
+    same(
+        store.health(),
+        Health::new(HealthState::Ok, Vec::new(), zero),
+        "the health",
+    )?;
+    same(
+        format!("{store:?}").as_str(),
+        "DurableObjectStore { .. }",
+        "the store's Debug",
+    )
 }
 
 /// Of four events: sequence 5 is neither found nor assigned; 4 is.

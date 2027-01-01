@@ -13,6 +13,7 @@ pub(crate) mod alarm;
 mod append;
 mod clock;
 mod columns;
+mod faults;
 mod limits;
 mod live;
 mod queries;
@@ -37,7 +38,7 @@ pub(crate) struct Call<'a> {
 type Check = for<'a> fn(&'a Call<'a>) -> Pin<Box<dyn Future<Output = Outcome> + 'a>>;
 
 /// Every check, by name.
-const CHECKS: [(&str, Check); 22] = [
+const CHECKS: [(&str, Check); 24] = [
     ("append", |call| Box::pin(append::append(call.store))),
     ("duplicates", |call| {
         Box::pin(append::duplicates(call.store))
@@ -58,6 +59,8 @@ const CHECKS: [(&str, Check); 22] = [
     ("alarm-arm", |call| Box::pin(alarm::arm(call))),
     ("alarm-record", |call| Box::pin(alarm::record(call.state))),
     ("columns", |call| Box::pin(columns::wrong_types(call))),
+    ("rollback", |call| Box::pin(faults::rollback(call))),
+    ("retry", |call| Box::pin(faults::retry(call))),
     ("rows", |call| Box::pin(columns::not_written(call))),
     ("clock", |_| Box::pin(clock::workers())),
     ("system-clock", |_| Box::pin(async { clock::system() })),
