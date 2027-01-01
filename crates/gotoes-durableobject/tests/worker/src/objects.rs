@@ -1,6 +1,10 @@
 //! The four Durable Object classes of `wrangler.toml`. The module is
 //! private: workerd reaches the classes through the exports
-//! `#[durable_object]` makes, not through Rust paths.
+//! `#[durable_object]` makes, not through Rust paths. Each class but
+//! `Unalarmed` has the `alarm()` handler the skill gives every object
+//! (`skills/gotoes/SKILL.md`), which runs `run_alarm`; without one, the
+//! export `#[durable_object]` makes would call workers-rs's default, which
+//! panics (factoring finding 198).
 
 use gotoes::Seq;
 use gotoes_durableobject::{DurableObjectStore, OpenError, OpenOptions};
@@ -49,6 +53,10 @@ impl DurableObject for Fork {
     async fn fetch(&self, request: Request) -> Result<Response> {
         checks::answer(&self.state, &self.store, &request).await
     }
+
+    async fn alarm(&self) -> Result<Response> {
+        checks::alarm::fired(&self.state, &self.store).await
+    }
 }
 
 /// A store seeded three sequences below `SEQ_LIMIT`.
@@ -66,6 +74,10 @@ impl DurableObject for NearCap {
 
     async fn fetch(&self, request: Request) -> Result<Response> {
         checks::answer(&self.state, &self.store, &request).await
+    }
+
+    async fn alarm(&self) -> Result<Response> {
+        checks::alarm::fired(&self.state, &self.store).await
     }
 }
 
