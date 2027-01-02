@@ -9,7 +9,8 @@
 //! On a Tokio runtime with worker threads that work runs through
 //! `tokio::task::block_in_place` (`crate::runtime`), so that a statement
 //! waiting for another connection's lock does not hold up the runtime's
-//! other tasks.
+//! other tasks; a call panics where Tokio forbids `block_in_place` (the
+//! crate's documentation, "Runtimes").
 
 use gotoes::{
     Clock, ConsistentSnapshotStore, EraseScope, EraserStore, Event, EventBatch, EventParams,

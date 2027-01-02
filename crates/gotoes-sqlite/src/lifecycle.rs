@@ -103,7 +103,7 @@ impl<C: Clock + 'static> SqliteStore<C> {
     /// called outside a Tokio runtime. The store is then as it was.
     pub fn start(&self) -> Result<(), StartError> {
         let shared = self.shared();
-        shared.lifecycle().start(shared).map_err(start_error)
+        blocking(|| shared.lifecycle().start(shared)).map_err(start_error)
     }
 }
 
@@ -122,11 +122,13 @@ impl<C> SqliteStore<C> {
     /// and historical reads still work, and the database closes when the
     /// last handle and stream are dropped. Go: `Store.Close`.
     pub fn close(&self) {
-        let shared = self.shared();
-        let mut lifecycle = shared.lifecycle();
-        lifecycle.close();
-        self.erasure().closed((self.now)(&shared.clock));
-        shared.subscribers().close_all();
+        blocking(|| {
+            let shared = self.shared();
+            let mut lifecycle = shared.lifecycle();
+            lifecycle.close();
+            self.erasure().closed((self.now)(&shared.clock));
+            shared.subscribers().close_all();
+        });
     }
 }
 

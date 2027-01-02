@@ -19,6 +19,29 @@
 //! module, which the Durable Object store, `gotoes-durableobject`, also
 //! compiles and runs.
 //!
+//! # Runtimes
+//!
+//! The store runs `SQLite` on the thread that polls its futures and
+//! streams, and each of its futures completes the first time it is
+//! polled. A statement on a file that meets another connection's lock
+//! waits for it up to 1 s ([`OpenOptions::open`]), and a call waits for
+//! the store's own lock while another call holds it. On a Tokio runtime
+//! with worker threads, those waits run through
+//! `tokio::task::block_in_place`, which hands the worker's other tasks,
+//! timers and sockets to another thread meanwhile. On a current-thread
+//! runtime they cannot be handed on: the wait holds the runtime's only
+//! thread, and every other task and timer on it waits as long. An
+//! application that shares a file with another writer, such as an
+//! operator's `sqlite3` shell, serves the store from a runtime with worker
+//! threads.
+//!
+//! Because of `block_in_place`, a call panics where Tokio forbids it: on a
+//! runtime with worker threads, in a `tokio::task::LocalSet` driven by the
+//! runtime's `block_on` (or `LocalSet::block_on`), and in a current-thread
+//! runtime's `block_on` while a multi-thread runtime's handle is entered.
+//! Calls on a thread of the blocking pool (`spawn_blocking`) are not
+//! affected.
+//!
 //! # Examples
 //!
 //! Two carriers' quotes for one delivery, the read of the latest one, and

@@ -148,7 +148,8 @@ impl<C: Clock> OpenOptions<C> {
     /// lock waits for it up to 1 s, then fails with
     /// [`Error::Storage`](crate::Error::Storage); on a Tokio runtime with
     /// worker threads, the wait hands the worker's other tasks to another
-    /// thread (`tokio::task::block_in_place`). One store per file: the
+    /// thread (`tokio::task::block_in_place`; the crate's documentation,
+    /// "Runtimes", says where that panics). One store per file: the
     /// store does not support another process or store writing the file.
     ///
     /// # Errors

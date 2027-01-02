@@ -26,10 +26,10 @@ use crate::{Error, SqliteStore};
 /// The sleep the test measures on the runtime's timer.
 const TICK: Duration = Duration::from_millis(100);
 
-/// The longest [`TICK`] may take, half the store's busy timeout of 1 s
-/// (`BUSY_TIMEOUT` in `open.rs`): a runtime held by the store's wait ends
-/// the sleep only once that wait has ended, after at least
-/// [`SHORTEST_WAIT`].
+/// The longest [`TICK`], or another task's start, may take: half the
+/// store's busy timeout of 1 s (`BUSY_TIMEOUT` in `open.rs`). A runtime
+/// held by the store's wait ends the sleep, and starts the task, only once
+/// that wait has ended, after at least [`SHORTEST_WAIT`].
 const TICK_BOUND: Duration = Duration::from_millis(500);
 
 /// The shortest wait a busy timeout of 1 s gives: `SQLite`'s busy handler
@@ -58,6 +58,24 @@ fn locked(path: &TempPath) -> Connection {
         .execute_batch("BEGIN IMMEDIATE")
         .expect("the write lock");
     other
+}
+
+/// How long the test thread waits, without the runtime, before it spawns
+/// another task: the task just spawned has begun its call by then, as it
+/// starts within microseconds on a worker that is free, and 50 ms is a
+/// twentieth of the busy timeout it then waits in.
+const SETTLE: Duration = Duration::from_millis(50);
+
+/// How long a task spawned on the runtime waits before it runs, after the
+/// test thread has waited [`SETTLE`] off the runtime: a worker held by a
+/// call runs it only once that call's wait has ended. No timer is
+/// involved, so this sees the worker held, not the timer.
+async fn task_delay() -> Duration {
+    std::thread::sleep(SETTLE);
+    let spawned = Instant::now();
+    tokio::spawn(async move { spawned.elapsed() })
+        .await
+        .expect("the other task")
 }
 
 /// How long a sleep of [`TICK`] on the runtime's timer takes.
@@ -89,8 +107,10 @@ fn given_another_connections_write_lock_when_appended_then_the_runtime_runs_on_a
         let other = locked(&path);
         let append = appending(&store, "quote-1");
 
+        let delayed = task_delay().await;
         let ticked = tick().await;
 
+        assert!(delayed < TICK_BOUND, "another task waited {delayed:?}");
         assert!(ticked < TICK_BOUND, "the sleep took {ticked:?}");
         assert!(!append.is_finished(), "the append did not wait");
         other.execute_batch("ROLLBACK").expect("released");
@@ -109,9 +129,11 @@ fn given_another_connections_write_lock_held_when_appended_then_storage_after_th
         let other = locked(&path);
         let append = appending(&store, "quote-1");
 
+        let delayed = task_delay().await;
         let ticked = tick().await;
         let (added, waited) = append.await.expect("the append's task");
 
+        assert!(delayed < TICK_BOUND, "another task waited {delayed:?}");
         assert!(ticked < TICK_BOUND, "the sleep took {ticked:?}");
         assert!(matches!(added, Err(Error::Storage { .. })), "{added:?}");
         assert!(waited >= SHORTEST_WAIT, "the append waited {waited:?}");
@@ -287,20 +309,91 @@ fn given_an_append_waiting_for_another_connections_lock_when_another_call_waits_
             let (store, live, unresolved) = with_streams(&path).await;
             let other = locked(&path);
             let append = appending(&store, "quote-4");
-            let first = tick().await;
+            let first = task_delay().await;
             let behind = tokio::spawn(make(call, store.clone(), live, unresolved));
 
+            let delayed = task_delay().await;
             let ticked = tick().await;
 
             assert!(
                 first < TICK_BOUND,
-                "{call:?}: the first sleep took {first:?}"
+                "{call:?}: the first other task waited {first:?}"
+            );
+            assert!(
+                delayed < TICK_BOUND,
+                "{call:?}: another task waited {delayed:?}"
             );
             assert!(ticked < TICK_BOUND, "{call:?}: the sleep took {ticked:?}");
             assert!(!behind.is_finished(), "{call:?}: the call did not wait");
             other.execute_batch("ROLLBACK").expect("released");
             let (added, _) = append.await.expect("the append's task");
             assert_eq!(added, Ok(seq(2)), "{call:?}");
+            tokio::time::timeout(DEADLINE, behind)
+                .await
+                .expect("the call completes")
+                .expect("the call's task");
+            store.close();
+        });
+    }
+}
+
+/// A call of the store's that takes its lifecycle lock.
+#[derive(Debug, Clone, Copy)]
+enum LifecycleCall {
+    Start,
+    Close,
+}
+
+/// `call` made on `store`, which has not been started.
+fn make_lifecycle_call(call: LifecycleCall, store: &SqliteStore) {
+    match call {
+        LifecycleCall::Start => same(&store.start(), &Ok(())),
+        LifecycleCall::Close => store.close(),
+    }
+}
+
+/// A run of the erasure of expired events on its own task, made under the
+/// store's lifecycle lock as `gotoes-localstore`'s erasure loop makes each
+/// run (`run_if_started`).
+fn erasing(store: &SqliteStore) -> tokio::task::JoinHandle<()> {
+    let store = store.clone();
+    tokio::spawn(async move {
+        let _lifecycle = store.shared().lifecycle();
+        store
+            .shared()
+            .erase_expired(time::OffsetDateTime::now_utc());
+    })
+}
+
+// `start` and `close`, made while an erasure run holds the lifecycle lock
+// waiting for another connection's write lock, wait for the run without
+// holding up the runtime (slice SQ5's cold review, finding 2).
+#[test]
+fn given_an_erasure_run_waiting_for_another_connections_lock_when_started_or_closed_then_the_runtime_runs_on()
+ {
+    for call in [LifecycleCall::Start, LifecycleCall::Close] {
+        let path = TempPath::new("runtime-lifecycle");
+        let store = SqliteStore::open(&path.0).expect("a new file");
+        runtime().block_on(async {
+            let other = locked(&path);
+            let run = erasing(&store);
+            let first = task_delay().await;
+            let caller = store.clone();
+            let behind = tokio::spawn(async move { make_lifecycle_call(call, &caller) });
+
+            let delayed = task_delay().await;
+
+            assert!(
+                first < TICK_BOUND,
+                "{call:?}: the first other task waited {first:?}"
+            );
+            assert!(
+                delayed < TICK_BOUND,
+                "{call:?}: another task waited {delayed:?}"
+            );
+            assert!(!behind.is_finished(), "{call:?}: the call did not wait");
+            other.execute_batch("ROLLBACK").expect("released");
+            run.await.expect("the run's task");
             tokio::time::timeout(DEADLINE, behind)
                 .await
                 .expect("the call completes")

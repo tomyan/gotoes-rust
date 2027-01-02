@@ -25,6 +25,16 @@ mod tests;
 /// runtime. On a thread of the runtime's blocking pool, and in the future
 /// given to the runtime's `block_on`, `block_in_place` runs `work` as it
 /// is.
+///
+/// # Panics
+///
+/// As `block_in_place` does, on a runtime with worker threads, off its
+/// workers, where Tokio forbids it: in a `LocalSet` driven by the
+/// runtime's `block_on` (or `LocalSet::block_on`), and in a current-thread
+/// runtime's `block_on` with the multi-thread runtime's handle entered.
+/// Tokio gives no public way to tell those places from the ones where it
+/// is allowed (slice SQ5's cold review, finding 1; `TIDY.md`, "2027-01-02,
+/// slice SQ5").
 pub(crate) fn blocking<T>(work: impl FnOnce() -> T) -> T {
     match Handle::try_current() {
         Ok(runtime) if runtime.runtime_flavor() == RuntimeFlavor::MultiThread => {
