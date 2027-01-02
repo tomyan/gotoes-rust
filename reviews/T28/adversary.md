@@ -1,5 +1,55 @@
-Commit: 5f9835c67246fdedf0eb787ecbcf1e45edf14b45
-Verdict: fail
+Commit: 9648c14de2e227bb53e7556511b925a3957f0253
+Verdict: pass
+
+# T28 test adversary, round 2 (the last)
+
+I worked in a scratch worktree at 9648c14d with its own `CARGO_TARGET_DIR`,
+and ran each variant against the full `cargo nextest run --workspace
+--all-targets --no-fail-fast`. Baseline: 3618 tests, all pass. Since round
+1's 5f9835c, 9648c14d changes only tests: a `-00:30` case in
+`erasure_overdue::tests::given_times_then_they_are_written_in_go_s_rfc3339_layout`,
+and two cases in gotoes-sqlite's
+`health::tests::given_events_due_and_not_when_the_age_is_measured_then_it_is_the_oldest_s_or_zero`.
+The first measures at `now + MARGIN - 1 s` and expects zero. The second
+measures at `now + MARGIN + 500 ms` and expects 500 ms.
+
+## Round 1's survivors, re-run
+
+| # | Variant | Round 2 |
+|---|---|---|
+| M11 (class b) | `format_rfc3339` takes the sign from `whole_hours() < 0` | refused by `erasure_overdue::tests::given_times_then_they_are_written_in_go_s_rfc3339_layout` (in gotoes-postgres and gotoes-sqlite) |
+| M1 | `overdue` bounded by `now` in place of `erasable_before(now)` | refused by `health::tests::given_events_due_and_not_when_the_age_is_measured_then_it_is_the_oldest_s_or_zero` |
+| M3 | the bound compares seconds only | refused by the same test |
+| M16 | 0 passed for the bound's nanoseconds | refused by the same test |
+| M2 | nanoseconds dropped from the order | survives. Equivalent: SQLite answers from the `(expires_seconds, expires_nanos)` index |
+| M4 | `<=` in the bound | survives. Equivalent: an expiry equal to the bound has age 0, the same as none due |
+| M13 | `into_local` wraps `SequencesExhausted` in `Store` | survives. Equivalent: `from_local` gives it back unchanged |
+| M19 | the non-`Erase` arm of `details::erasure_overdue` changed | survives. Nothing reaches the arm |
+
+Round 1 gives the reasoning for each equivalent variant (below).
+
+## New attempts on the changed code
+
+| # | Variant | Refused by |
+|---|---|---|
+| N2 | `go_ages`: `NotDue` treated as not measured (`matches!(report.overdue, By(_))`), so the rule falls back to how long the runs have failed | gotoes-postgres `reader_failure_log::tests::given_a_failed_erasure_run_then_it_logs_at_error_only_when_it_and_the_previous_run_found_a_row_over_an_hour_overdue`, and 2 table tests |
+| N9 | gotoes-sqlite `ErasureHealth::failed`: detail written with this run's `at` in place of the problem's `since` | `health::tests::given_runs_that_cannot_measure_then_erasure_overdue_is_set_once_they_have_failed_over_an_hour` |
+| N10 | `failed`: `problem.last` not updated, so `previous` stays zero | 7 gotoes-sqlite `health::tests` tests, e.g. `given_two_failed_runs_each_over_an_hour_overdue_then_erasure_overdue_is_set_and_kept` |
+
+No class (a) or (b) variant survives. No class (c) variant survives either.
+
+## Outside the variants
+
+In this round I found one more difference between the committed code and
+Go. An offset of under a minute west of UTC, e.g. -00:00:30, is written
+`-00:00` by `format_rfc3339`. Go's `Z07:00` writes `+00:00`: it takes the
+sign from `offset / 60`, which truncates to 0. Only a clock set to such an
+offset reaches it, so it is outside realistic use. Round 1's note on
+negative years is in the same place. Neither is a variant, and neither
+affects the verdict. I record them for the founder.
+
+# Round 1, at 5f9835c67246fdedf0eb787ecbcf1e45edf14b45: fail
+
 
 # T28 test adversary, round 1
 
