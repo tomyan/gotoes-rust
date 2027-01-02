@@ -602,10 +602,14 @@ dependencies = [
 name = "gotoes-sqlite"
 version = "0.0.0"
 dependencies = [
+ "axum",
  "futures-core",
  "futures-util",
  "gotoes",
+ "gotoes-client",
  "gotoes-localstore",
+ "gotoes-protocol",
+ "gotoes-server",
  "gotoes-testkit",
  "rusqlite",
  "serde",
