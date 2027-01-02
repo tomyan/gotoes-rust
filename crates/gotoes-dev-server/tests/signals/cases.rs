@@ -20,7 +20,7 @@ use signal::{exit_within, send};
 /// Runs the binary, opens a live stream, sends `signal` and checks the
 /// shutdown.
 fn shuts_down_on(signal: &str) {
-    let (mut running, messages, address) = Running::start(DEADLINE);
+    let (mut running, messages, address) = Running::start(DEADLINE, None);
     let mut socket = TcpStream::connect(&address).expect("a connection");
     socket.set_read_timeout(Some(DEADLINE)).expect("a deadline");
     write!(
@@ -67,7 +67,7 @@ fn given_a_live_stream_when_the_binary_receives_sigint_then_the_stream_closes_wi
 // body has not all arrived, which the shutdown waits for up to 15 s.
 #[test]
 fn given_a_request_in_progress_when_the_binary_receives_a_second_signal_then_it_exits_1_at_once() {
-    let (mut running, messages, address) = Running::start(DEADLINE);
+    let (mut running, messages, address) = Running::start(DEADLINE, None);
     let mut socket = TcpStream::connect(&address).expect("a connection");
     write!(
         socket,

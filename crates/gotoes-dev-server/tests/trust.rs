@@ -70,7 +70,7 @@ use helpers::{answers_with_no_warning, append, next_line};
 
 #[test]
 fn given_every_caller_and_0_0_0_0_then_the_binary_warns_listens_and_answers() {
-    let (_running, messages) = Running::spawn("0.0.0.0:0", Some("every-caller"));
+    let (_running, messages) = Running::spawn("0.0.0.0:0", Some("every-caller"), None);
 
     let warning = next_line(&messages);
     let bound = warning
@@ -95,13 +95,13 @@ fn given_every_caller_and_0_0_0_0_then_the_binary_warns_listens_and_answers() {
 
 #[test]
 fn given_a_loopback_address_without_the_opt_in_then_the_binary_writes_no_warning() {
-    let (_running, messages, address) = Running::start(READ_DEADLINE);
+    let (_running, messages, address) = Running::start(READ_DEADLINE, None);
     answers_with_no_warning(&messages, &address);
 }
 
 #[test]
 fn given_a_loopback_address_with_every_caller_then_the_binary_writes_no_warning() {
-    let (_running, messages) = Running::spawn("127.0.0.1:0", Some("every-caller"));
+    let (_running, messages) = Running::spawn("127.0.0.1:0", Some("every-caller"), None);
     let address = listening_address(&next_line(&messages));
     answers_with_no_warning(&messages, &address);
 }

@@ -12,6 +12,13 @@
 //! With [`Server::with_authorisation`] every route but health is
 //! authorised by the four resolvers an application supplies.
 //!
+//! The server is generic over its store: it serves the memory store
+//! (`gotoes-memorystore`), the PostgreSQL store (`gotoes-postgres`) and the
+//! `SQLite` store on a file (`gotoes-sqlite`) alike, and the health route
+//! serves each store's own health. A `SQLite` file is served by one server
+//! process: several processes sharing one file are not supported, and
+//! nothing detects a second (`PLAN.md` decision 105).
+//!
 //! # Examples
 //!
 //! A carrier's quote as a frame of the live stream, whose heartbeat is

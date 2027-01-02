@@ -1,9 +1,9 @@
 //! The GoToES development server: the routes of `gotoes-server` over a
-//! memory store, with no authorisation, on a loopback address unless told
-//! to trust every caller.
+//! memory store, or a `SQLite` store on a file, with no authorisation, on a
+//! loopback address unless told to trust every caller.
 //!
 //! ```text
-//! [GOTOES_DEV_SERVER_TRUST=every-caller] gotoes-dev-server [ADDRESS]
+//! [GOTOES_DEV_SERVER_TRUST=every-caller] [GOTOES_DEV_SERVER_SQLITE_FILE=PATH] gotoes-dev-server [ADDRESS]
 //! ```
 //!
 //! `ADDRESS` is a socket address, `127.0.0.1:8080` when it is not given.
@@ -11,7 +11,15 @@
 //! with exit status 2, unless `GOTOES_DEV_SERVER_TRUST` is `every-caller`:
 //! then it is listened on, and a warning that no caller is checked is
 //! written to standard error. Any other value of the variable is refused
-//! with exit status 2. The store is started, so that it erases expired events.
+//! with exit status 2.
+//!
+//! The store is a new memory store unless `GOTOES_DEV_SERVER_SQLITE_FILE`
+//! is set: then it is a `SQLite` store on the file at that path, made when it
+//! does not exist, whose events outlive the process. An empty value is
+//! refused with exit status 2, and a file the store cannot open ends the
+//! binary with exit status 1 before anything listens. One process per
+//! file: several processes serving one file are not supported, and nothing
+//! detects a second. The store is started, so that it erases expired events.
 //! A write that waits longer than the default write timeout ends its
 //! connection.
 //!
@@ -22,6 +30,7 @@
 
 mod address;
 mod shutdown;
+mod store;
 #[cfg(test)]
 mod tests;
 
@@ -31,10 +40,12 @@ use std::time::Duration;
 
 use gotoes_memorystore::MemoryStore;
 use gotoes_server::{Server, StreamSettings, WriteTimeoutListener};
+use gotoes_sqlite::SqliteStore;
 use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
 
 use shutdown::{Ended, os_signals, serve_until_signal};
+use store::{Backend, Served};
 
 /// How long the requests in progress at a signal may take to finish: the
 /// default write timeout (Go's `sse.DefaultWriteTimeout`), after which a
@@ -69,22 +80,42 @@ fn main() -> ExitCode {
     let trust = std::env::var_os(address::TRUST_VARIABLE);
     let address = match address::listen_address(std::env::args_os().skip(1), trust) {
         Ok(address) => address,
-        Err(refusal) => {
-            report(&format!("gotoes-dev-server: {refusal}"));
-            return ExitCode::from(2);
-        }
+        Err(refusal) => return refused(&refusal),
+    };
+    let backend = match store::backend(std::env::var_os(store::SQLITE_FILE_VARIABLE)) {
+        Ok(backend) => backend,
+        Err(refusal) => return refused(&refusal),
     };
     let runtime = match Runtime::new() {
         Ok(runtime) => runtime,
         Err(error) => return failed(&format!("cannot start the runtime: {error}")),
     };
-    let store = Arc::new(MemoryStore::new());
+    match backend {
+        Backend::Memory => run(runtime, &Arc::new(MemoryStore::new()), address),
+        Backend::SqliteFile(path) => match SqliteStore::open(&path) {
+            Ok(store) => run(runtime, &Arc::new(store), address),
+            Err(error) => failed(&format!("{}: {error}", path.display())),
+        },
+    }
+}
+
+/// Reports `refusal` of the arguments or the environment, and gives exit
+/// status 2.
+fn refused(refusal: &dyn std::fmt::Display) -> ExitCode {
+    report(&format!("gotoes-dev-server: {refusal}"));
+    ExitCode::from(2)
+}
+
+/// Starts `store`, serves it on `address` until a signal and closes it
+/// ([`serve_then_close`]): exit status 0 when the shutdown succeeds, and 1
+/// when the store cannot start or serving fails.
+fn run<S: Served>(runtime: Runtime, store: &Arc<S>, address: std::net::SocketAddr) -> ExitCode {
     // Started, so that expired events are erased with their keys, as a
     // started Go memory store erases them.
-    if let Err(error) = runtime.block_on(async { store.start() }) {
-        return failed(&error.to_string());
+    if let Err(error) = runtime.block_on(async { store.start_serving() }) {
+        return failed(&error);
     }
-    match serve_then_close(runtime, &store, address, DEADLINES) {
+    match serve_then_close(runtime, store, address, DEADLINES) {
         Ok(()) => {
             report("gotoes-dev-server: shut down");
             ExitCode::SUCCESS
@@ -97,9 +128,9 @@ fn main() -> ExitCode {
 /// to `deadlines.requests` for the requests in progress ([`serve`]); then
 /// shuts `runtime` down, waiting up to `deadlines.runtime`, and closes
 /// `store` ([`close_after`]).
-fn serve_then_close(
+fn serve_then_close<S: Served>(
     runtime: Runtime,
-    store: &Arc<MemoryStore>,
+    store: &Arc<S>,
     address: std::net::SocketAddr,
     deadlines: Deadlines,
 ) -> Result<(), String> {
@@ -112,15 +143,15 @@ fn serve_then_close(
 /// "Shutdown (slice H4)", step 3); then checks once whether a route still
 /// holds `store`, closes it whatever the check found (step 4), and gives
 /// the shutdown's result from how serving `ended`.
-fn close_after(
+fn close_after<S: Served>(
     runtime: Runtime,
-    store: &Arc<MemoryStore>,
+    store: &Arc<S>,
     ended: Result<(), String>,
     deadline: Duration,
 ) -> Result<(), String> {
     runtime.shutdown_timeout(deadline);
     let held = held_by_a_route(store);
-    store.close();
+    store.close_serving();
     shutdown_result(ended, held)
 }
 
@@ -143,8 +174,8 @@ fn shutdown_result(ended: Result<(), String>, held: bool) -> Result<(), String> 
 /// up to `deadline` for the requests in progress; a second signal exits at
 /// once with status 1 ([`os_signals`]). The error is the reason serving
 /// failed.
-async fn serve(
-    store: &Arc<MemoryStore>,
+async fn serve<S: Served>(
+    store: &Arc<S>,
     address: std::net::SocketAddr,
     deadline: Duration,
 ) -> Result<(), String> {
@@ -188,8 +219,8 @@ fn failed(message: &str) -> ExitCode {
 /// `listener`, whose connections' writes time out after the stream
 /// settings' write timeout, the default (Go's `sse.DefaultWriteTimeout`),
 /// so that a client that stops reading is disconnected.
-fn listen(
-    server: &Server<MemoryStore>,
+fn listen<S: Served>(
+    server: &Server<S>,
     listener: TcpListener,
 ) -> WriteTimeoutListener<TcpListener> {
     server.write_timeout_listener(listener)

@@ -467,6 +467,7 @@ dependencies = [
  "gotoes",
  "gotoes-memorystore",
  "gotoes-server",
+ "gotoes-sqlite",
  "gotoes-testkit",
  "nix",
  "tokio",

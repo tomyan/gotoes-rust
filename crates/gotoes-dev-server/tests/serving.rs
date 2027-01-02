@@ -17,7 +17,7 @@ use binary::Running;
 
 #[test]
 fn given_a_loopback_address_then_the_binary_answers_an_append() {
-    let (_running, _messages, address) = Running::start(READ_DEADLINE);
+    let (_running, _messages, address) = Running::start(READ_DEADLINE, None);
     assert!(address.starts_with("127.0.0.1:"), "{address}");
 
     let body = r#"{"aggregate_type": "delivery", "aggregate_id": "delivery-1", "schema_type": "quote_received_v1", "data": {"carrier": "acme"}}"#;

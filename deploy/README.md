@@ -2,6 +2,8 @@
 
 **For development only.** The image runs `gotoes-dev-server`: the routes of `gotoes-server` over a memory store, which loses every event when the container stops.
 
+**One process per store file.** The binary can also serve a SQLite store on a file (its documentation, `crates/gotoes-dev-server/src/main.rs`, says how); the image does not. A SQLite file is served by one process: several processes, or several containers, sharing one file are not supported, and nothing detects a second.
+
 **The image checks no caller.** The development server has no authorisation. The image sets `GOTOES_DEV_SERVER_TRUST=every-caller`, which lets the binary listen on `0.0.0.0:8080` inside the container; without it the binary refuses any address that is not loopback. At start the binary writes to standard error:
 
 ```text
