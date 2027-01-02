@@ -19,9 +19,7 @@ gotoes-localstore = { path = "../gotoes-localstore", version = "0.0.0" }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = { workspace = true }
 time = { workspace = true, features = ["macros"] }
-# `rt-multi-thread` for `tokio::task::block_in_place`, which the store's
-# work on its database runs through on such a runtime (slice SQ5).
-tokio = { workspace = true, features = ["rt", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["rt"] }
 
 [dev-dependencies]
 # The server the served suites reach the store through, on a loopback

@@ -5,7 +5,6 @@
 use gotoes::{Clock, QueryStart, Seq, StartWindow};
 use time::OffsetDateTime;
 
-use crate::runtime::each_poll_blocking;
 use crate::{Error, QueryStream};
 
 impl<C: Clock> QueryStart for QueryStream<C> {
@@ -28,7 +27,7 @@ impl<C: Clock> QueryStart for QueryStream<C> {
     /// store has closed a live stream; [`Error::NotSupported`] for a
     /// snapshot's stream.
     async fn start_after(&mut self) -> Result<Option<Seq>, Error> {
-        each_poll_blocking(self.inner.start_after()).await
+        self.inner.start_after().await
     }
 
     /// The window of a `LatestN` read, fixed when the query was made: the
@@ -40,7 +39,7 @@ impl<C: Clock> QueryStart for QueryStream<C> {
     ///
     /// As [`start_after`](Self::start_after)'s.
     async fn window(&mut self) -> Result<Option<StartWindow>, Error> {
-        each_poll_blocking(self.inner.window()).await
+        self.inner.window().await
     }
 
     /// The time a `Time` or `Interval` read starts from, fixed when the
@@ -52,6 +51,6 @@ impl<C: Clock> QueryStart for QueryStream<C> {
     ///
     /// As [`start_after`](Self::start_after)'s.
     async fn start_time(&mut self) -> Result<Option<OffsetDateTime>, Error> {
-        each_poll_blocking(self.inner.start_time()).await
+        self.inner.start_time().await
     }
 }

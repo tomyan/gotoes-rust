@@ -15,7 +15,6 @@ use crate::SqliteStore;
 use crate::common::store::Shared;
 use crate::connection::StoreConnection;
 use crate::health;
-use crate::runtime::blocking;
 
 #[cfg(test)]
 #[path = "../../gotoes-memorystore/src/lifecycle/tests.rs"]
@@ -103,7 +102,7 @@ impl<C: Clock + 'static> SqliteStore<C> {
     /// called outside a Tokio runtime. The store is then as it was.
     pub fn start(&self) -> Result<(), StartError> {
         let shared = self.shared();
-        blocking(|| shared.lifecycle().start(shared)).map_err(start_error)
+        shared.lifecycle().start(shared).map_err(start_error)
     }
 }
 
@@ -122,13 +121,11 @@ impl<C> SqliteStore<C> {
     /// and historical reads still work, and the database closes when the
     /// last handle and stream are dropped. Go: `Store.Close`.
     pub fn close(&self) {
-        blocking(|| {
-            let shared = self.shared();
-            let mut lifecycle = shared.lifecycle();
-            lifecycle.close();
-            self.erasure().closed((self.now)(&shared.clock));
-            shared.subscribers().close_all();
-        });
+        let shared = self.shared();
+        let mut lifecycle = shared.lifecycle();
+        lifecycle.close();
+        self.erasure().closed((self.now)(&shared.clock));
+        shared.subscribers().close_all();
     }
 }
 
@@ -150,14 +147,6 @@ impl<C: Clock + 'static> EraseExpired for Shared<StoreConnection, C> {
     /// failure, then recorded at the clock's time after the measure. Go:
     /// `eraseExpiredAndReport`.
     fn erase_expired(&self, now: OffsetDateTime) {
-        blocking(|| self.erase_expired_here(now));
-    }
-}
-
-impl<C: Clock> Shared<StoreConnection, C> {
-    /// One run of the erasure of expired events at `now`, and its record
-    /// in the store's health, on the caller's thread.
-    fn erase_expired_here(&self, now: OffsetDateTime) {
         let mut database = self.database();
         let run = crate::erasure::erase_expired_at(&mut database.connection, now);
         let overdue = run
