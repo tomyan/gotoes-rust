@@ -11,6 +11,7 @@
 use std::time::Duration;
 
 use time::macros::datetime;
+use time::{Date, Month, UtcOffset};
 
 use super::{ERASURE_OVERDUE_ALERT, alerting, detail, format_rfc3339, go_seconds};
 
@@ -110,6 +111,41 @@ fn given_times_then_they_are_written_in_go_s_rfc3339_layout() {
     ];
     for (time, text) in cases {
         assert_eq!(format_rfc3339(time), text);
+    }
+}
+
+// Go's `time.RFC3339` at its edges (`appendFormat` in Go's
+// `time/format.go`, checked with go1.27.5's `time.Format`): a year below
+// zero is a minus sign and its absolute value in four digits or more
+// (year -1 is `-0001`), and the offset is written in whole minutes,
+// truncated towards zero, with the sign of those minutes, so an offset
+// under a minute west is `+00:00` and 90 s west is `-00:01`.
+#[test]
+fn given_a_year_below_zero_or_an_offset_of_seconds_then_they_are_written_as_go_writes_them() {
+    let at = |year: i32, offset: UtcOffset| {
+        Date::from_calendar_date(year, Month::January, 2)
+            .expect("a date")
+            .with_hms(3, 4, 5)
+            .expect("a time")
+            .assume_offset(offset)
+    };
+    let seconds =
+        |west_or_east: i32| UtcOffset::from_whole_seconds(west_or_east).expect("an offset");
+    let cases = [
+        (at(-1, UtcOffset::UTC), "-0001-01-02T03:04:05Z"),
+        (at(-999, UtcOffset::UTC), "-0999-01-02T03:04:05Z"),
+        (at(-9999, UtcOffset::UTC), "-9999-01-02T03:04:05Z"),
+        (at(0, UtcOffset::UTC), "0000-01-02T03:04:05Z"),
+        (at(2026, seconds(-30)), "2026-01-02T03:04:05+00:00"),
+        (at(2026, seconds(-59)), "2026-01-02T03:04:05+00:00"),
+        (at(2026, seconds(30)), "2026-01-02T03:04:05+00:00"),
+        (at(2026, seconds(-90)), "2026-01-02T03:04:05-00:01"),
+        (at(2026, seconds(-3_629)), "2026-01-02T03:04:05-01:00"),
+        (at(2026, seconds(3_690)), "2026-01-02T03:04:05+01:01"),
+        (at(-1, seconds(-30)), "-0001-01-02T03:04:05+00:00"),
+    ];
+    for (time, text) in cases {
+        assert_eq!(format_rfc3339(time), text, "{time:?}");
     }
 }
 

@@ -11,7 +11,7 @@
 
 use std::time::Duration;
 
-use time::OffsetDateTime;
+use time::{OffsetDateTime, UtcOffset};
 
 #[cfg(test)]
 #[path = "erasure_overdue/tests.rs"]
@@ -73,26 +73,44 @@ pub(crate) fn go_seconds(duration: Duration) -> String {
 }
 
 /// `time` as Go's `time.RFC3339` layout writes it: to the second, with
-/// `Z` for UTC and the offset otherwise.
+/// `Z` for UTC and the offset otherwise. As Go's `appendFormat`
+/// (`time/format.go`): a year below zero is a minus sign before its
+/// absolute value in at least four digits (`-0001`), and the offset is
+/// written in whole minutes, truncated towards zero, with the sign of
+/// those minutes (an offset under a minute west is `+00:00`).
 pub(crate) fn format_rfc3339(time: OffsetDateTime) -> String {
-    let offset = time.offset();
-    let zone = if offset.is_utc() {
-        "Z".to_owned()
-    } else {
-        let sign = if offset.is_negative() { '-' } else { '+' };
-        format!(
-            "{sign}{:02}:{:02}",
-            offset.whole_hours().unsigned_abs(),
-            offset.minutes_past_hour().unsigned_abs()
-        )
-    };
     format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{zone}",
-        time.year(),
+        "{}-{:02}-{:02}T{:02}:{:02}:{:02}{}",
+        go_year(time.year()),
         u8::from(time.month()),
         time.day(),
         time.hour(),
         time.minute(),
         time.second(),
+        go_zone(time.offset()),
     )
+}
+
+/// `year` as Go's `appendInt(b, year, 4)` writes it: at least four digits,
+/// a minus sign before them when it is below zero.
+fn go_year(year: i32) -> String {
+    let digits = year.unsigned_abs();
+    if year < 0 {
+        format!("-{digits:04}")
+    } else {
+        format!("{digits:04}")
+    }
+}
+
+/// `offset` as Go's `Z07:00` writes it: `Z` when it is zero, and otherwise
+/// its whole minutes, truncated towards zero, as a sign, hours and minutes.
+fn go_zone(offset: UtcOffset) -> String {
+    let seconds = offset.whole_seconds();
+    if seconds == 0 {
+        return "Z".to_owned();
+    }
+    let minutes = seconds / 60;
+    let sign = if minutes < 0 { '-' } else { '+' };
+    let minutes = minutes.unsigned_abs();
+    format!("{sign}{:02}:{:02}", minutes / 60, minutes % 60)
 }
