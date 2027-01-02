@@ -123,6 +123,7 @@ mod query;
 mod reads_tests;
 #[cfg(test)]
 mod row_tests;
+mod runtime;
 #[cfg(test)]
 mod select_tests;
 #[cfg(test)]

@@ -22,10 +22,10 @@ use crate::serve::client_of;
 use crate::serve::loopback::{bind_loopback, serve_on};
 use crate::temp_path::TempPath;
 
-/// How long a delivery, the serve future or a reconnect may take: the
-/// store wakes its live streams at each append, and the client reconnects
-/// 100 ms after a close; a step that never comes fails well within
-/// nextest's 10 s.
+/// How long a delivery, the serve future, a reconnect or the routes'
+/// release of the store may take: the store wakes its live streams at each
+/// append, and the client reconnects 100 ms after a close; a step that
+/// never comes fails well within nextest's 10 s.
 const STEP: Duration = Duration::from_secs(2);
 
 /// How long the test waits to see that the serve future, waiting for an
@@ -98,6 +98,21 @@ async fn within<T>(future: impl Future<Output = T>) -> T {
         .expect("within its step")
 }
 
+/// Whether, within [`STEP`], nothing holds `store` but the test. The serve
+/// future can return while a connection's task still holds its route, and
+/// so the store, for some microseconds: axum 0.8.9's `serve` drops the
+/// connection task's `close_rx`, which the serve future waits for, before
+/// the connection (`src/serve/mod.rs`, lines 396 and 414). Slice SQ5
+/// measured 12 µs to 48 µs between the two, under the crate's whole run.
+async fn released(store: &Arc<SqliteStore>) -> bool {
+    let only_the_test = async {
+        while Arc::strong_count(store) > 1 {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(STEP, only_the_test).await.is_ok()
+}
+
 async fn next_seq<St>(stream: &mut St) -> i64
 where
     St: Stream<Item = Result<StreamEvent, gotoes_client::Error>> + Unpin,
@@ -137,7 +152,7 @@ async fn given_a_live_stream_when_the_server_shuts_down_in_order_and_restarts_on
         .expect("the serve task")
         .expect("served");
     drop(server);
-    assert_eq!(Arc::strong_count(&store), 1, "a route holds the store");
+    assert!(released(&store).await, "a route holds the store");
     store.close();
     drop(store);
 
@@ -149,4 +164,48 @@ async fn given_a_live_stream_when_the_server_shuts_down_in_order_and_restarts_on
     assert_eq!(within(next_seq(&mut stream)).await, 3);
     assert_eq!(within(next_seq(&mut stream)).await, 4);
     restarted.close();
+}
+
+// New (slice SQ5): as `gotoes-postgres`'s served shutdown test holds its
+// append with a lock, an append held by another connection's write lock
+// on the file, waiting within the store's busy timeout of 1 s (founder
+// decision 115), holds the serve future at the signal, and completes once
+// the lock is released. Before slice SQ5 the append's wait held a worker
+// of the runtime, and the test's sleeps ended only once the append had
+// been refused at the end of its timeout (`TIDY.md`, "2027-01-02, slice
+// SQ5").
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_another_connections_write_lock_when_the_server_shuts_down_in_order_then_the_held_append_completes_once_released()
+ {
+    let path = TempPath::new("served-locked");
+    let store = started(&path);
+    let (listener, address) = bind_loopback().await;
+    let server = Server::new(Arc::clone(&store));
+    let (stop, serving) = serve_until_stopped(&server, listener);
+    let client = client_of(address);
+    client.add_event(quote("north")).await.expect("appended");
+    let locking = rusqlite::Connection::open(&path.0).expect("a second connection");
+    locking
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("the write lock");
+    let appender = client.clone();
+    let append = tokio::spawn(async move { appender.add_event(quote("west")).await });
+    tokio::time::sleep(HELD).await;
+    assert!(!append.is_finished(), "the append was not held");
+
+    stop.send(()).expect("the server serves");
+    tokio::time::sleep(HELD).await;
+    assert!(!serving.is_finished(), "served before the append");
+    assert!(!append.is_finished(), "the append was not held");
+    locking
+        .execute_batch("COMMIT")
+        .expect("the lock is released");
+    let answer = within(append).await.expect("the append's task");
+    assert_eq!(answer.expect("appended").get(), 2);
+    within(serving)
+        .await
+        .expect("the serve task")
+        .expect("served");
+    drop(server);
+    store.close();
 }

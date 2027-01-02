@@ -15,6 +15,7 @@ use crate::SqliteStore;
 use crate::common::store::Shared;
 use crate::connection::StoreConnection;
 use crate::health;
+use crate::runtime::blocking;
 
 #[cfg(test)]
 #[path = "../../gotoes-memorystore/src/lifecycle/tests.rs"]
@@ -147,6 +148,14 @@ impl<C: Clock + 'static> EraseExpired for Shared<StoreConnection, C> {
     /// failure, then recorded at the clock's time after the measure. Go:
     /// `eraseExpiredAndReport`.
     fn erase_expired(&self, now: OffsetDateTime) {
+        blocking(|| self.erase_expired_here(now));
+    }
+}
+
+impl<C: Clock> Shared<StoreConnection, C> {
+    /// One run of the erasure of expired events at `now`, and its record
+    /// in the store's health, on the caller's thread.
+    fn erase_expired_here(&self, now: OffsetDateTime) {
         let mut database = self.database();
         let run = crate::erasure::erase_expired_at(&mut database.connection, now);
         let overdue = run

@@ -14,6 +14,7 @@ use gotoes::{Clock, StreamEvent, SystemClock};
 use crate::Error;
 use crate::common;
 use crate::connection::StoreConnection;
+use crate::runtime::blocking;
 
 mod start;
 
@@ -63,7 +64,7 @@ impl<C: Clock> Stream for QueryStream<C> {
     type Item = Result<StreamEvent, Error>;
 
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        Pin::new(&mut self.inner).poll_next(context)
+        blocking(|| Pin::new(&mut self.inner).poll_next(context))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {

@@ -6,6 +6,10 @@
 //! No method awaits anything but `append_event_from_snapshot`, which awaits
 //! the caller's builder: the store's work is done under its lock, without
 //! an `await`, so each other future completes the first time it is polled.
+//! On a Tokio runtime with worker threads that work runs through
+//! `tokio::task::block_in_place` (`crate::runtime`), so that a statement
+//! waiting for another connection's lock does not hold up the runtime's
+//! other tasks.
 
 use gotoes::{
     Clock, ConsistentSnapshotStore, EraseScope, EraserStore, Event, EventBatch, EventParams,
@@ -13,6 +17,7 @@ use gotoes::{
 };
 
 use crate::common;
+use crate::runtime::blocking;
 use crate::{Error, QueryStream, SqliteStore};
 
 #[cfg(test)]
@@ -35,7 +40,7 @@ impl<C: Clock + 'static> EventStore for SqliteStore<C> {
     where
         P: Payload + Send + 'static,
     {
-        let seqs = self.inner.append(EventBatch::from(params), no_limit)?;
+        let seqs = blocking(|| self.inner.append(EventBatch::from(params), no_limit))?;
         // A batch of one that is stored has one sequence; an empty result
         // cannot follow, and is read as no sequence left to give.
         seqs.into_iter().next().ok_or(Error::SequencesExhausted)
@@ -63,7 +68,7 @@ impl<C: Clock + 'static> EventStore for SqliteStore<C> {
     /// `i64::MAX`; [`Error::Storage`] when a statement fails;
     /// [`Error::Unusable`] when the counter is one the store did not write.
     async fn add_event_batch(&self, batch: EventBatch) -> Result<Vec<Seq>, Error> {
-        self.inner.append(batch, no_limit)
+        blocking(|| self.inner.append(batch, no_limit))
     }
 
     /// The events `filters` and `options` select, as a [`QueryStream`].
@@ -96,7 +101,7 @@ impl<C: Clock + 'static> EventStore for SqliteStore<C> {
     /// again at each poll, yielding [`Error::Storage`] while it fails, or
     /// [`Error::Unusable`] while the counter is one the store did not write.
     async fn query_events(&self, filters: Vec<Filter>, options: QueryOptions) -> QueryStream<C> {
-        QueryStream::new(self.inner.query(filters, options))
+        QueryStream::new(blocking(|| self.inner.query(filters, options)))
     }
 
     /// The stored event with sequence `seq`, the caller's own copy. Go:
@@ -109,7 +114,7 @@ impl<C: Clock + 'static> EventStore for SqliteStore<C> {
     /// sequences up to a seed included; [`Error::Storage`] when the read
     /// fails.
     async fn event_by_seq(&self, seq: Seq) -> Result<Event, Error> {
-        self.inner.event(seq)
+        blocking(|| self.inner.event(seq))
     }
 
     /// Returns at once: the store's events are visible to queries when
@@ -123,7 +128,7 @@ impl<C: Clock + 'static> EventStore for SqliteStore<C> {
     /// of the counter fails; [`Error::Unusable`] when the counter is one
     /// the store did not write.
     async fn wait_for_sequence(&self, seq: Seq) -> Result<(), Error> {
-        self.inner.wait_for_sequence(seq)
+        blocking(|| self.inner.wait_for_sequence(seq))
     }
 }
 
@@ -151,7 +156,7 @@ impl<C: Clock + 'static> ConsistentSnapshotStore for SqliteStore<C> {
         P: Payload + Send + 'static,
         E: Send,
     {
-        let snapshot = self.inner.snapshot(filters).map_err(SnapshotError::Store)?;
+        let snapshot = blocking(|| self.inner.snapshot(filters)).map_err(SnapshotError::Store)?;
         let params = build(QueryStream::new(common::SharedStream::snapshot(snapshot)))
             .await
             .map_err(SnapshotError::Build)?;
@@ -170,7 +175,7 @@ impl<C: Clock + 'static> EraserStore for SqliteStore<C> {
     /// [`Error::Storage`] when the delete fails; the scope was checked
     /// when it was made.
     async fn erase_aggregate_events(&self, scope: &EraseScope) -> Result<u64, Error> {
-        self.inner.erase_aggregate(scope)
+        blocking(|| self.inner.erase_aggregate(scope))
     }
 }
 

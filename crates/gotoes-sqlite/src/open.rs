@@ -146,7 +146,9 @@ impl<C: Clock> OpenOptions<C> {
     /// (`sqlite3 quotes.db ".backup copy.db"`, or `VACUUM INTO`), not by
     /// copying the file alone. A statement that meets another connection's
     /// lock waits for it up to 1 s, then fails with
-    /// [`Error::Storage`](crate::Error::Storage). One store per file: the
+    /// [`Error::Storage`](crate::Error::Storage); on a Tokio runtime with
+    /// worker threads, the wait hands the worker's other tasks to another
+    /// thread (`tokio::task::block_in_place`). One store per file: the
     /// store does not support another process or store writing the file.
     ///
     /// # Errors
