@@ -56,6 +56,8 @@ fn given_held_events_then_their_window_is_their_count_and_ends() {
     );
 }
 
+// New (slice SQ4): the old `time_json` wrote a window end's time from year
+// 0, as `from_year_zero` does now.
 #[test]
 fn given_an_end_created_before_year_0_then_it_is_written_from_year_0() {
     let year_zero = datetime!(0000-01-01 00:00 UTC);

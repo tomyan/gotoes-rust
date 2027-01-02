@@ -1,7 +1,9 @@
 //! Each problem a start line or a start frame's data can have, with the
 //! client's text for it (slices Q2 and R1; `MAPPING.md` Area B, slice SQ4).
 //! No Go test: Go has no start line or start frame (`GO-FINDINGS.md` 31).
-//! The window cases moved here from the client's `stream/window/tests.rs`.
+//! The window's checks were the client's `read_window` (slices Q2 and R1),
+//! whose unit test checked only the count against `latest_n` and `limit`;
+//! the cases here are new in slice SQ4.
 
 use std::num::NonZeroU32;
 
@@ -79,6 +81,7 @@ fn given_a_start_line_without_a_good_after_then_it_is_refused() {
     let not_after = format!("a start line whose after is not null or an integer from 0 to {MAX}");
     for after in [
         "-1",
+        "-0",
         "1.0",
         "1e3",
         "\"4\"",
@@ -193,7 +196,7 @@ fn given_both_asked_for_then_the_line_checks_the_window_first_and_the_frame_the_
 
 const COUNT: &str = "a window whose count is not an integer from 0 to 2^32 - 1";
 
-// Moved from the client's `stream/window/tests.rs` (slices Q2 and R1).
+// New (slice SQ4): the checks of the client's `read_window` (slices Q2 and R1).
 #[test]
 fn given_a_window_without_a_good_count_then_each_problem_is_named() {
     let cases = [
@@ -201,6 +204,9 @@ fn given_a_window_without_a_good_count_then_each_problem_is_named() {
         ("{}", COUNT),
         (r#"{"count":-1}"#, COUNT),
         (r#"{"count":1.0}"#, COUNT),
+        (r#"{"count":1e0}"#, COUNT),
+        (r#"{"count":-0}"#, COUNT),
+        (r#"{"count":"1"}"#, COUNT),
         (r#"{"count":4294967296}"#, COUNT),
         (
             r#"{"count":3}"#,
@@ -212,7 +218,7 @@ fn given_a_window_without_a_good_count_then_each_problem_is_named() {
     }
 }
 
-// Moved from the client's `stream/window/tests.rs` (slices Q2 and R1).
+// New (slice SQ4): the checks of the client's `read_window` (slices Q2 and R1).
 #[test]
 fn given_a_window_without_good_ends_then_each_problem_is_named() {
     let good = end_text("3", CREATED);
@@ -248,12 +254,21 @@ fn given_a_window_without_good_ends_then_each_problem_is_named() {
     }
 }
 
-// Moved from the client's `stream/window/tests.rs` (slices Q2 and R1).
+// New (slice SQ4): the checks of the client's `read_window` (slices Q2 and R1).
 #[test]
 fn given_a_window_end_that_is_not_one_then_each_problem_is_named() {
     let good = end_text("3", CREATED);
     let seq_text = format!("a window whose first.seq is not an integer from 1 to {MAX}");
-    for seq in ["0", "-1", "9007199254740992", "null", "\"3\""] {
+    for seq in [
+        "0",
+        "-1",
+        "-0",
+        "3.0",
+        "3e0",
+        "9007199254740992",
+        "null",
+        "\"3\"",
+    ] {
         let window = format!(
             r#"{{"count":1,"first":{},"last":{good}}}"#,
             end_text(seq, CREATED)
@@ -273,7 +288,7 @@ fn given_a_window_end_that_is_not_one_then_each_problem_is_named() {
     }
 }
 
-// Moved from the client's `stream/window/tests.rs` (slices Q2 and R1).
+// New (slice SQ4): the checks of the client's `read_window` (slices Q2 and R1).
 #[test]
 fn given_window_ends_that_cannot_hold_the_count_then_they_are_refused() {
     let at = |seq: &str| end_text(seq, CREATED);
@@ -305,7 +320,7 @@ fn given_window_ends_that_cannot_hold_the_count_then_they_are_refused() {
     }
 }
 
-// Moved from the client's `stream/window/tests.rs` (slices Q2 and R1).
+// New (slice SQ4): the checks of the client's `read_window` (slices Q2 and R1).
 #[test]
 fn given_a_good_window_then_it_is_read_with_its_ends() {
     let expected = StartExpected::default().with_window(at_most(2));

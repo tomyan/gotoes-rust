@@ -1,7 +1,7 @@
 //! What the start of a query's response must carry. New in slice Q2: Go
-//! has no window (`GO-FINDINGS.md` 31). The window's own checks moved to
-//! `gotoes_protocol`'s start tests in slice SQ4, with the test of
-//! section 2's integers, which `gotoes_protocol` now reads.
+//! has no window (`GO-FINDINGS.md` 31). The window's own checks are
+//! `gotoes_protocol`'s since slice SQ4, and tested there; the test of
+//! section 2's integers went there too, with the reading of them.
 
 use std::num::NonZeroU32;
 
