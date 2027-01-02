@@ -72,3 +72,36 @@ fn given_an_end_created_before_year_0_then_it_is_written_from_year_0() {
     assert_eq!(checked.first().map(|end| end.created), Some(year_zero));
     assert_eq!(checked.last().map(|end| end.created), Some(year_zero));
 }
+
+// New (slice SQ4, cold review of ca69644, finding 5): each end is checked
+// when it is reached, its sequence and then its time, as the old
+// `window_json` checked it: a first end whose time cannot be written is
+// refused for its time, before the last end's sequence.
+#[test]
+fn given_a_first_end_time_and_a_last_end_sequence_that_are_refused_then_the_time_is_named() {
+    let late = WindowEnd {
+        seq: Seq::try_from(1).expect("a sequence"),
+        created: datetime!(9999-12-31 23:30 -01:00),
+    };
+    let window = StartWindow::Events {
+        count: NonZeroU32::MIN,
+        first: late,
+        last: end(MAX_SEQUENCE + 1),
+    };
+    let refused = checked_window(window).expect_err("refused");
+    assert_eq!(refused.kind, ErrorKind::Internal);
+    assert_eq!(
+        refused.message,
+        "the start could not be written: a time cannot be written as RFC 3339 in UTC"
+    );
+    let first_seq = StartWindow::Events {
+        count: NonZeroU32::MIN,
+        first: end(MAX_SEQUENCE + 1),
+        last: late,
+    };
+    let refused = checked_window(first_seq).expect_err("refused");
+    assert!(
+        refused.message.contains("above the protocol's highest"),
+        "{refused:?}"
+    );
+}

@@ -4,7 +4,7 @@
 
 use bytes::Bytes;
 use gotoes::Seq;
-use gotoes_protocol::{ErrorBody, StartAt, StartData};
+use gotoes_protocol::{ErrorBody, StartAt};
 
 use crate::one_line::one_line;
 
@@ -59,11 +59,13 @@ pub(crate) const STREAM_END_FRAME: &[u8] = b"event: gotoes.stream_end\ndata: {}\
 /// What a stream's start frame says (`PROTOCOL.md` section 7): where the
 /// stream starts, on its `id` line, and its start data (the window of a
 /// `latest_n` query, the time a start at a time starts from) on its
-/// `data:` line.
+/// `data:` line, as the route wrote it when the read opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StartFrame {
     pub(crate) at: StartAt,
-    pub(crate) data: StartData,
+    /// The `data:` line's JSON, `gotoes_protocol::StartData` written on one
+    /// line; `None` for a start frame with no `data:` line.
+    pub(crate) data: Option<String>,
 }
 
 impl StartFrame {
@@ -73,23 +75,17 @@ impl StartFrame {
     }
 
     /// The frame's bytes: the `id` line (`id: N`, `id: 0` before the first
-    /// sequence, an empty `id:` at no sequence), the `data:` line when the
-    /// start data holds a window or a time, and the blank line. The route
-    /// wrote the start data once when the read opened, so writing it here
-    /// does not fail; were it to, the frame has no `data:` line.
+    /// sequence, an empty `id:` at no sequence), the `data:` line when
+    /// there is data, and the blank line.
     pub(crate) fn frame(&self) -> Bytes {
         let mut frame = match self.at {
             StartAt::Beginning => "id: 0\n".to_owned(),
             StartAt::After(seq) => format!("id: {seq}\n"),
             StartAt::NoSequence => "id:\n".to_owned(),
         };
-        let carried = self.data.window.is_some() || self.data.from_time.is_some();
-        if let Some(data) = carried
-            .then(|| serde_json::to_string(&self.data).ok())
-            .flatten()
-        {
+        if let Some(data) = &self.data {
             frame.push_str("data: ");
-            frame.push_str(&data);
+            frame.push_str(data);
             frame.push('\n');
         }
         frame.push('\n');

@@ -168,7 +168,7 @@ where
     let opened = open_read(events, filter_map, limit).await?;
     let start = StartFrame {
         at: opened.start_at(at_sequence),
-        data: opened.data,
+        data: opened.written,
     };
     Ok((start, opened.events))
 }

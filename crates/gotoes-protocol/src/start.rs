@@ -94,8 +94,8 @@ impl From<Option<Seq>> for StartAt {
 /// ```
 ///
 /// `#[non_exhaustive]`: a start may carry more. Made with `Default` and the
-/// two methods. Writing fails for a time whose date in UTC is after
-/// 9999-12-31.
+/// two methods. Writing fails for a time whose date in UTC is before
+/// 0000-01-01 or after 9999-12-31.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct StartData {

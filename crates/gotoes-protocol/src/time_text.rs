@@ -61,7 +61,7 @@ pub(crate) fn in_utc(value: OffsetDateTime) -> Result<OffsetDateTime, String> {
 }
 
 /// The time as an RFC 3339 string in UTC. `None` for a time the encoding
-/// cannot hold: a year above 9999.
+/// cannot hold: a year in UTC below 0 or above 9999.
 pub(crate) fn format(value: OffsetDateTime) -> Option<String> {
     let erasure = ErasureConfig::at(in_utc(value).ok()?);
     let encoded = serde_json::to_value(&erasure).ok()?;

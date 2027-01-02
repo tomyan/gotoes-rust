@@ -91,8 +91,18 @@ fn given_no_window_and_no_time_then_the_data_is_an_empty_object() {
 }
 
 #[test]
-fn given_a_time_after_9999_in_utc_then_writing_fails_with_the_time_text() {
-    let late = datetime!(9999-12-31 23:30 -01:00);
+fn given_a_time_outside_years_0_to_9999_in_utc_then_writing_fails_with_the_time_text() {
+    for late in [
+        datetime!(9999-12-31 23:30 -01:00),
+        datetime!(0000-01-01 00:30 +01:00),
+    ] {
+        refused(late);
+    }
+}
+
+/// Checks that a start whose `from_time`, or whose window's ends, are at
+/// `late` is not written.
+fn refused(late: time::OffsetDateTime) {
     for data in [
         StartData::default().with_from_time(late),
         StartData::default().with_window(StartWindow::Events {
@@ -107,13 +117,14 @@ fn given_a_time_after_9999_in_utc_then_writing_fails_with_the_time_text() {
             },
         }),
     ] {
-        let refused = serde_json::to_string(&data).expect_err("refused");
+        let refused = serde_json::to_string(&data).map(|_| ());
         assert_eq!(
-            refused.to_string(),
-            "the time cannot be written as RFC 3339 in UTC"
+            refused.map_err(|error| error.to_string()),
+            Err("the time cannot be written as RFC 3339 in UTC".to_owned()),
+            "{late}"
         );
         let line = StartLine::new(StartAt::Beginning, data);
-        assert!(serde_json::to_string(&line).is_err());
+        assert!(serde_json::to_string(&line).is_err(), "{late}");
     }
 }
 

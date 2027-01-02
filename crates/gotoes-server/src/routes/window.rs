@@ -21,10 +21,12 @@ mod tests;
 
 /// A read the route has opened: where it starts, its start data (its
 /// window when its query has `latest_n`, the time it starts from when it
-/// starts at a time), and its events as the caller may see them.
+/// starts at a time), that data written as JSON when it holds either, and
+/// its events as the caller may see them.
 pub(super) struct Opened<St> {
     pub(super) after: Option<Seq>,
     pub(super) data: StartData,
+    pub(super) written: Option<String>,
     pub(super) events: Visible<St>,
 }
 
@@ -46,9 +48,11 @@ impl<St> Opened<St> {
 /// yielded first) and counts the window of those it passes, within
 /// `limit`. The store's error, the filter/map's, and a sequence above the
 /// protocol's highest are refused with the error body that answers them,
-/// and start data whose time cannot be written is refused `internal`: the
-/// data is written here once, before the response starts, so that its
-/// writing in the start line or the start frame cannot fail.
+/// and a time that cannot be written is refused `internal`, each when it is
+/// reached: the time it starts from before the window, and each end of the
+/// window's sequence before its time. The data is written here, before the
+/// response starts, so that its writing in the start line cannot fail; the
+/// start frame carries the text written here.
 pub(super) async fn open_read<St, E>(
     mut events: St,
     filter_map: Option<Arc<dyn FilterMap>>,
@@ -82,10 +86,14 @@ where
     let data = StartData::default();
     let data = window.map_or(data, |window| data.with_window(window));
     let data = from_time.map_or(data, |time| data.with_from_time(time));
-    serde_json::to_string(&data).map_err(|_| not_written())?;
+    let written = (data.window.is_some() || data.from_time.is_some())
+        .then(|| serde_json::to_string(&data))
+        .transpose()
+        .map_err(|_| not_written())?;
     Ok(Opened {
         after,
         data,
+        written,
         events,
     })
 }
@@ -147,11 +155,14 @@ fn checked_window(window: StartWindow) -> Result<StartWindow, ErrorBody> {
 /// `time`, or 0000-01-01T00:00:00Z for a time before it: RFC 3339 cannot
 /// write an earlier year, and no event the protocol carries was created
 /// before it, so a start from it selects the same events (`TIDY.md`
-/// "2026-12-23, slice R1" item 5). The time is written in UTC through
-/// `gotoes_protocol`'s start data, as an event's is.
+/// "2026-12-23, slice R1" item 5). It is refused `internal` when it cannot
+/// be written in UTC through `gotoes_protocol`'s start data, as an event's
+/// time is written: a date in UTC after 9999-12-31.
 fn from_year_zero(time: OffsetDateTime) -> Result<OffsetDateTime, ErrorBody> {
     let year_zero = OffsetDateTime::from_unix_timestamp(YEAR_ZERO).map_err(|_| not_written())?;
-    Ok(time.max(year_zero))
+    let time = time.max(year_zero);
+    serde_json::to_string(&StartData::default().with_from_time(time)).map_err(|_| not_written())?;
+    Ok(time)
 }
 
 /// The `internal` error body of start data whose time cannot be written.

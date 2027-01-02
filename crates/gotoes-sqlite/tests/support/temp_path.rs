@@ -1,5 +1,6 @@
 //! A path for a database file in the system's temporary directory, for the
-//! tests that open a file: `src/open/tests.rs` and `tests/sequences.rs`
+//! tests that open a file: `src/open/tests.rs`, `tests/sequences.rs`,
+//! `tests/served/main.rs` and `gotoes-dev-server`'s `tests/sqlite_file.rs`
 //! include this file with `#[path]`.
 
 use std::path::PathBuf;

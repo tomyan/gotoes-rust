@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gotoes::{EventStore, HealthReporter, StoreErrorKind};
-use gotoes_protocol::{MAX_SEQUENCE, StartAt, StartData};
+use gotoes_protocol::{MAX_SEQUENCE, StartAt};
 use gotoes_testkit::next_within;
 use http::StatusCode;
 
@@ -140,7 +140,7 @@ async fn given_an_observer_when_the_other_settings_are_given_after_it_then_it_is
 fn start_at_0() -> StartFrame {
     StartFrame {
         at: StartAt::Beginning,
-        data: StartData::default(),
+        data: None,
     }
 }
 
