@@ -239,6 +239,14 @@ fn given_events_due_and_not_when_the_age_is_measured_then_it_is_the_oldest_s_or_
     let database = store.database();
 
     let before = super::overdue(&database.connection, clock.now() + MARGIN);
+    let within_the_margin = super::overdue(
+        &database.connection,
+        clock.now() + MARGIN - Duration::from_secs(1),
+    );
+    let under_a_second = super::overdue(
+        &database.connection,
+        clock.now() + MARGIN + Duration::from_millis(500),
+    );
     let due = super::overdue(
         &database.connection,
         clock.now() + MARGIN + Duration::from_secs(90),
@@ -249,6 +257,12 @@ fn given_events_due_and_not_when_the_age_is_measured_then_it_is_the_oldest_s_or_
     );
 
     assert_eq!(before, Ok(Duration::ZERO));
+    assert_eq!(within_the_margin, Ok(Duration::ZERO), "not yet erasable");
+    assert_eq!(
+        under_a_second,
+        Ok(Duration::from_millis(500)),
+        "due by less than a second"
+    );
     assert_eq!(due, Ok(Duration::from_secs(90)));
     assert_eq!(both_due, Ok(Duration::from_mins(40)), "the oldest's age");
 }

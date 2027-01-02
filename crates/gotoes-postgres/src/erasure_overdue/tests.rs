@@ -102,6 +102,10 @@ fn given_times_then_they_are_written_in_go_s_rfc3339_layout() {
             datetime!(2027-01-01 09:30:15 -05:30),
             "2027-01-01T09:30:15-05:30",
         ),
+        (
+            datetime!(2027-01-01 09:30:15 -00:30),
+            "2027-01-01T09:30:15-00:30",
+        ),
         (datetime!(0001-01-01 00:00 UTC), "0001-01-01T00:00:00Z"),
     ];
     for (time, text) in cases {
