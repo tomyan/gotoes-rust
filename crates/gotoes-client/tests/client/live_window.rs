@@ -185,6 +185,32 @@ async fn given_a_reconnects_start_frame_with_a_window_then_it_is_not_read() {
     assert!(next_item(&mut stream).await.is_none());
 }
 
+// New (adversary, slice SQ4, survivor 3): a reconnect's start frame is
+// checked only for its data being an object (the `StartExpected` row),
+// which it must be.
+#[tokio::test(start_paused = true)]
+async fn given_a_reconnects_start_frame_whose_data_is_not_an_object_then_it_is_a_malformed_response()
+ {
+    let server = Server::start(vec![
+        connection(vec![start_with_window(0, &window_of(1, 1)), event(1)]),
+        connection(vec![send("id: 1\ndata: 7\n\n"), Piece::Hold]),
+    ])
+    .await;
+    let mut stream = opened(
+        &server,
+        latest(1).with_limit(NonZeroU32::new(5).expect("not zero")),
+    )
+    .await;
+    let error = read_to_error(&mut stream, &[1]).await;
+    assert_malformed(&error);
+    assert!(
+        error
+            .to_string()
+            .ends_with("a start frame whose data is not a JSON object"),
+        "{error}"
+    );
+}
+
 // A window above the request's limit, though within latest_n, is refused
 // (adversary, slice Q2, V20).
 #[tokio::test(start_paused = true)]

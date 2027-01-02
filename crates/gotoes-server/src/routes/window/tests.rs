@@ -4,13 +4,15 @@
 //! slice SQ4.
 
 use std::num::NonZeroU32;
+use std::sync::Arc;
 
 use gotoes::{Seq, StartWindow, WindowEnd};
-use gotoes_protocol::{ErrorKind, MAX_SEQUENCE};
+use gotoes_protocol::{ErrorBody, ErrorKind, MAX_SEQUENCE};
 use time::macros::datetime;
 
-use super::{checked_window, window_of};
-use crate::routes::scripted_tests::stream_event;
+use super::{checked_window, open_read, window_of};
+use crate::authorisation::{Answer, FilterMap};
+use crate::routes::scripted_tests::{Starts, items_starting, stream_event};
 
 fn end(seq: i64) -> WindowEnd {
     WindowEnd {
@@ -102,6 +104,80 @@ fn given_a_first_end_time_and_a_last_end_sequence_that_are_refused_then_the_time
         last: late,
     };
     let refused = checked_window(first_seq).expect_err("refused");
+    assert!(
+        refused.message.contains("above the protocol's highest"),
+        "{refused:?}"
+    );
+}
+
+// New (adversary, slice SQ4, survivor 2): within one end, its sequence is
+// checked before its time.
+#[test]
+fn given_one_end_whose_sequence_and_time_are_refused_then_the_sequence_is_named() {
+    let both = WindowEnd {
+        seq: Seq::try_from(MAX_SEQUENCE + 1).expect("a sequence"),
+        created: datetime!(9999-12-31 23:30 -01:00),
+    };
+    let window = StartWindow::Events {
+        count: NonZeroU32::MIN,
+        first: both,
+        last: both,
+    };
+    let refused = checked_window(window).expect_err("refused");
+    assert!(
+        refused.message.contains("above the protocol's highest"),
+        "{refused:?}"
+    );
+}
+
+/// A filter/map that passes every event as it is.
+struct PassAll;
+
+impl FilterMap for PassAll {
+    fn apply(&self, event: gotoes::Event) -> Answer {
+        Box::pin(async move { Ok(Some(event)) })
+    }
+}
+
+/// What `open_read` gives a `latest_n` read of `held`, whose store reports
+/// a window of it, through [`PassAll`].
+async fn opened_through_a_filter_map(
+    held: gotoes::StreamEvent,
+) -> Result<Option<StartWindow>, ErrorBody> {
+    let end = WindowEnd {
+        seq: held.event.metadata.seq,
+        created: held.event.metadata.created,
+    };
+    let starts = Starts {
+        window: Some(StartWindow::Events {
+            count: NonZeroU32::MIN,
+            first: end,
+            last: end,
+        }),
+        ..Starts::default()
+    };
+    let events = items_starting([Ok(held)], starts);
+    let opened = open_read(events, Some(Arc::new(PassAll)), None).await?;
+    Ok(opened.data.window)
+}
+
+// New (adversary, slice SQ4, survivor 1): the window counted through a
+// filter/map is checked as the store's is: an end before year 0 is written
+// from year 0, and one above the protocol's highest sequence is refused.
+#[tokio::test]
+async fn given_a_filter_map_then_the_window_it_counts_is_checked_as_the_stores_is() {
+    let mut early = stream_event(4);
+    early.event.metadata.created = datetime!(-0001-06-01 00:00 UTC);
+    let window = opened_through_a_filter_map(early).await.expect("opened");
+    assert_eq!(
+        window.and_then(|window| window.first().map(|end| end.created)),
+        Some(datetime!(0000-01-01 00:00 UTC))
+    );
+    let high = stream_event(MAX_SEQUENCE + 1);
+    let refused = opened_through_a_filter_map(high)
+        .await
+        .expect_err("refused");
+    assert_eq!(refused.kind, ErrorKind::Internal);
     assert!(
         refused.message.contains("above the protocol's highest"),
         "{refused:?}"
