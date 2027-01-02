@@ -49,6 +49,7 @@ src/error.rs: pub enum Error {
 src/error.rs: MalformedErrorBody(ErrorDecodeError),
 src/error.rs: SeqRef(BatchSeqRefError),
 src/error.rs: QueryOptions(QueryOptionsError),
+src/error.rs: MalformedStart(StartDecodeError),
 src/error.rs: impl Error {
 src/error.rs: impl fmt::Display for Error {
 src/error.rs: impl std::error::Error for Error {}
@@ -56,6 +57,7 @@ src/error.rs: impl StoreError for Error {
 src/error.rs: impl From<ErrorDecodeError> for Error {
 src/error.rs: impl From<BatchSeqRefError> for Error {
 src/error.rs: impl From<QueryOptionsError> for Error {
+src/error.rs: impl From<StartDecodeError> for Error {
 src/error_body/kind/read.rs: impl ErrorKind {
 src/error_body/kind.rs: #[derive(Debug, Clone, PartialEq, Eq)]
 src/error_body/kind.rs: #[non_exhaustive]
@@ -153,6 +155,7 @@ src/lib.rs: pub use health::{HealthEntry, HealthResponse};
 src/lib.rs: pub use limits::{DEFAULT_WAIT_TIMEOUT, MAX_SEQUENCE, wait_timeout};
 src/lib.rs: pub use query::{QueryFilter, QueryOptionsError, QueryRequest, QueryRequestOptions};
 src/lib.rs: pub use seq_ref::{BatchSeqRefError, CheckedBatch, CheckedEvent, SeqRefProblem};
+src/lib.rs: pub use start::{StartAt, StartData, StartDecodeError, StartExpected, StartLine};
 src/lib.rs: pub use wire_name::WireName;
 src/limits.rs: pub const MAX_SEQUENCE: i64 = (1 << 53) - 1;
 src/limits.rs: pub const DEFAULT_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -266,6 +269,58 @@ src/seq_ref.rs: pub fn seq_refs(&self) -> &[SeqRefMarker] {
 src/seq_ref.rs: #[must_use]
 src/seq_ref.rs: pub fn into_parts(self) -> (AppendRequest, Vec<SeqRefMarker>) {
 src/seq_ref.rs: impl TryFrom<BatchRequest> for CheckedBatch {
+src/start/read.rs: #[derive(Debug, Clone, PartialEq, Eq)]
+src/start/read.rs: pub struct StartDecodeError {
+src/start/read.rs: impl fmt::Display for StartDecodeError {
+src/start/read.rs: impl std::error::Error for StartDecodeError {}
+src/start/read.rs: impl StoreError for StartDecodeError {
+src/start/read.rs: impl StartLine {
+src/start/read.rs: pub fn decode(line: &[u8], expected: StartExpected) -> Result<Self, StartDecodeError> {
+src/start/read.rs: impl StartData {
+src/start/read.rs: pub fn decode_frame(
+src/start/read.rs: data: Option<&str>,
+src/start/read.rs: expected: StartExpected,
+src/start/read.rs: ) -> Result<Self, StartDecodeError> {
+src/start.rs: pub use read::StartDecodeError;
+src/start.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+src/start.rs: pub enum StartAt {
+src/start.rs: Beginning,
+src/start.rs: After(Seq),
+src/start.rs: NoSequence,
+src/start.rs: impl StartAt {
+src/start.rs: #[must_use]
+src/start.rs: pub const fn after(self) -> Option<Seq> {
+src/start.rs: impl From<Option<Seq>> for StartAt {
+src/start.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+src/start.rs: #[non_exhaustive]
+src/start.rs: pub struct StartData {
+src/start.rs: pub window: Option<StartWindow>,
+src/start.rs: pub from_time: Option<OffsetDateTime>,
+src/start.rs: impl StartData {
+src/start.rs: #[must_use]
+src/start.rs: pub const fn with_window(mut self, window: StartWindow) -> Self {
+src/start.rs: #[must_use]
+src/start.rs: pub const fn with_from_time(mut self, time: OffsetDateTime) -> Self {
+src/start.rs: impl Serialize for StartData {
+src/start.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+src/start.rs: #[non_exhaustive]
+src/start.rs: pub struct StartLine {
+src/start.rs: pub after: StartAt,
+src/start.rs: pub data: StartData,
+src/start.rs: impl StartLine {
+src/start.rs: #[must_use]
+src/start.rs: pub const fn new(after: StartAt, data: StartData) -> Self {
+src/start.rs: impl Serialize for StartLine {
+src/start.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+src/start.rs: #[non_exhaustive]
+src/start.rs: pub struct StartExpected {
+src/start.rs: pub window: Option<NonZeroU32>,
+src/start.rs: pub from_time: bool,
+src/start.rs: impl StartExpected {
+src/start.rs: #[must_use]
+src/start.rs: pub const fn with_window(mut self, at_most: NonZeroU32) -> Self {
+src/start.rs: #[must_use]
+src/start.rs: pub const fn with_from_time(mut self) -> Self {
 src/wire_name.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 src/wire_name.rs: pub struct WireName<T>(Name<T>);
 src/wire_name.rs: impl<T> WireName<T> {

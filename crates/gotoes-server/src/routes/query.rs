@@ -12,8 +12,8 @@ use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use futures_core::Stream;
-use gotoes::{Event, EventStore, Filter, QueryOptions, Seq, StreamEvent};
-use gotoes_protocol::{ErrorBody, ErrorKind, QueryRequest};
+use gotoes::{Event, EventStore, Filter, QueryOptions, StreamEvent};
+use gotoes_protocol::{ErrorBody, ErrorKind, QueryRequest, StartLine};
 use http::StatusCode;
 use http::header::CONTENT_TYPE;
 use http::request::Parts;
@@ -24,7 +24,7 @@ use super::body::read_json;
 use super::error_body::{Request, error_response, may_issue, sequence_too_large, store_error_body};
 use super::filter_limits::check_filter_limits;
 use super::visible::limit_after_filter_map;
-use super::window::{WindowJson, open_read, starts_at_sequence};
+use super::window::{open_read, starts_at_sequence};
 use crate::one_line::one_line;
 use crate::routes::Shared;
 
@@ -55,18 +55,12 @@ pub(crate) async fn query<S: EventStore>(
         Ok(opened) => opened,
         Err(body) => return error_response(&body),
     };
+    let start = StartLine::new(opened.start_at(at_sequence), opened.data);
     let mut events = Box::pin(opened.events);
     let first = poll_fn(|context| events.as_mut().poll_next(context)).await;
     if let Some(Err(error)) = &first {
         return error_response(&store_error_body(error, Request::Single));
     }
-    let start = StartLine {
-        start: Start {
-            after: at_sequence.then(|| opened.after.map_or(0, Seq::get)),
-            window: opened.window,
-            from_time: opened.from_time,
-        },
-    };
     let lines = Lines {
         next: Next::Start(start, first),
         events,
@@ -165,24 +159,6 @@ fn line_for<E: gotoes::StoreError>(item: Option<Result<StreamEvent, E>>) -> (Byt
         None => line(&DoneLine { done: true }),
     };
     (written.unwrap_or_else(|internal| internal), true)
-}
-
-/// `{"start":{"after":A,"window":W}}`: `after` null for a read that does
-/// not start at a sequence, `window` present when the query has
-/// `latest_n`, and `from_time` in its place when the query starts at a
-/// time.
-#[derive(Serialize)]
-struct StartLine {
-    start: Start,
-}
-
-#[derive(Serialize)]
-struct Start {
-    after: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    window: Option<WindowJson>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    from_time: Option<String>,
 }
 
 #[derive(Serialize)]

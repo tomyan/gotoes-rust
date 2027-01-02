@@ -4,7 +4,7 @@
 
 use bytes::Bytes;
 use gotoes::Seq;
-use gotoes_protocol::ErrorBody;
+use gotoes_protocol::{ErrorBody, StartAt, StartData};
 
 use crate::one_line::one_line;
 
@@ -57,47 +57,39 @@ pub fn event_frame(seq: Seq, schema_type: &str, data: &[u8]) -> Bytes {
 pub(crate) const STREAM_END_FRAME: &[u8] = b"event: gotoes.stream_end\ndata: {}\n\n";
 
 /// What a stream's start frame says (`PROTOCOL.md` section 7): where the
-/// stream starts, and the window of a `latest_n` query on its `data:` line.
+/// stream starts, on its `id` line, and its start data (the window of a
+/// `latest_n` query, the time a start at a time starts from) on its
+/// `data:` line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StartFrame {
     pub(crate) at: StartAt,
-    /// The `data:` line's JSON, `{"window":W}`, on one line; `None` for a
-    /// start frame with no `data:` line.
-    pub(crate) window: Option<String>,
-}
-
-/// Where a stream starts, as its start frame's `id` says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StartAt {
-    /// `id: N`: the stream starts after sequence N, or before the first
-    /// sequence when `None` (`id: 0`).
-    After(Option<Seq>),
-    /// `id:` with an empty value: the stream does not start at a sequence
-    /// (`from_time`, `from_interval`; founder decision 78), so a client
-    /// holds no last event ID. A `from_latest_schema_type` stream starts at
-    /// one (founder decision 103).
-    NoSequence,
+    pub(crate) data: StartData,
 }
 
 impl StartFrame {
     /// The sequence the stream starts after, if it starts at one.
     pub(crate) fn after(&self) -> Option<Seq> {
-        match self.at {
-            StartAt::After(start) => start,
-            StartAt::NoSequence => None,
-        }
+        self.at.after()
     }
 
-    /// The frame's bytes: the `id` line, the `data:` line when there is a
-    /// window, and the blank line.
+    /// The frame's bytes: the `id` line (`id: N`, `id: 0` before the first
+    /// sequence, an empty `id:` at no sequence), the `data:` line when the
+    /// start data holds a window or a time, and the blank line. The route
+    /// wrote the start data once when the read opened, so writing it here
+    /// does not fail; were it to, the frame has no `data:` line.
     pub(crate) fn frame(&self) -> Bytes {
         let mut frame = match self.at {
-            StartAt::After(start) => format!("id: {}\n", start.map_or(0, Seq::get)),
+            StartAt::Beginning => "id: 0\n".to_owned(),
+            StartAt::After(seq) => format!("id: {seq}\n"),
             StartAt::NoSequence => "id:\n".to_owned(),
         };
-        if let Some(window) = &self.window {
+        let carried = self.data.window.is_some() || self.data.from_time.is_some();
+        if let Some(data) = carried
+            .then(|| serde_json::to_string(&self.data).ok())
+            .flatten()
+        {
             frame.push_str("data: ");
-            frame.push_str(window);
+            frame.push_str(&data);
             frame.push('\n');
         }
         frame.push('\n');

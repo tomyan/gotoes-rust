@@ -1,19 +1,16 @@
 //! Where a read starts and the window of its `latest_n` query, as the read
-//! routes write them (`PROTOCOL.md` sections 6 and 7; `MAPPING.md`, slice
-//! Q2): the store's, or, with a read scope's filter/map, the window of the
-//! events the filter/map passes.
+//! routes write them (`PROTOCOL.md` sections 6 and 7; `MAPPING.md`, slices
+//! Q2 and SQ4): the store's, or, with a read scope's filter/map, the window
+//! of the events the filter/map passes, held as `gotoes_protocol`'s start
+//! data.
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use futures_core::Stream;
-use gotoes::{
-    ErasureConfig, QueryStart, Seq, Start, StartWindow, StoreError, StreamEvent, WindowEnd,
-};
-use gotoes_protocol::{ErrorBody, ErrorKind};
-use serde::Serialize;
-use serde_json::Value;
-use time::{OffsetDateTime, UtcOffset};
+use gotoes::{QueryStart, Seq, Start, StartWindow, StoreError, StreamEvent, WindowEnd};
+use gotoes_protocol::{ErrorBody, ErrorKind, StartAt, StartData};
+use time::OffsetDateTime;
 
 use super::error_body::{Request, may_issue, sequence_too_large, store_error_body};
 use super::visible::Visible;
@@ -22,14 +19,25 @@ use crate::authorisation::FilterMap;
 #[cfg(test)]
 mod tests;
 
-/// A read the route has opened: where it starts, its window as JSON when
-/// its query has `latest_n`, the time it starts from as JSON when it
-/// starts at a time, and its events as the caller may see them.
+/// A read the route has opened: where it starts, its start data (its
+/// window when its query has `latest_n`, the time it starts from when it
+/// starts at a time), and its events as the caller may see them.
 pub(super) struct Opened<St> {
     pub(super) after: Option<Seq>,
-    pub(super) window: Option<WindowJson>,
-    pub(super) from_time: Option<String>,
+    pub(super) data: StartData,
     pub(super) events: Visible<St>,
+}
+
+impl<St> Opened<St> {
+    /// Where the read starts, as its start line and its start frame write
+    /// it: at no sequence unless `at_sequence` ([`starts_at_sequence`]).
+    pub(super) fn start_at(&self, at_sequence: bool) -> StartAt {
+        if at_sequence {
+            StartAt::from(self.after)
+        } else {
+            StartAt::NoSequence
+        }
+    }
 }
 
 /// Asks `events` where it starts, then for its window, then for the time
@@ -37,7 +45,10 @@ pub(super) struct Opened<St> {
 /// the events the window counts through the filter/map (they are held and
 /// yielded first) and counts the window of those it passes, within
 /// `limit`. The store's error, the filter/map's, and a sequence above the
-/// protocol's highest are refused with the error body that answers them.
+/// protocol's highest are refused with the error body that answers them,
+/// and start data whose time cannot be written is refused `internal`: the
+/// data is written here once, before the response starts, so that its
+/// writing in the start line or the start frame cannot fail.
 pub(super) async fn open_read<St, E>(
     mut events: St,
     filter_map: Option<Arc<dyn FilterMap>>,
@@ -56,7 +67,7 @@ where
         .start_time()
         .await
         .map_err(refused)?
-        .map(time_json)
+        .map(from_year_zero)
         .transpose()?;
     let filtered = filter_map.is_some();
     let mut events = Visible::new(events, filter_map).with_limit(limit);
@@ -67,11 +78,14 @@ where
         }
         other => other,
     };
-    let window = window.map(window_json).transpose()?;
+    let window = window.map(checked_window).transpose()?;
+    let data = StartData::default();
+    let data = window.map_or(data, |window| data.with_window(window));
+    let data = from_time.map_or(data, |time| data.with_from_time(time));
+    serde_json::to_string(&data).map_err(|_| not_written())?;
     Ok(Opened {
         after,
-        window,
-        from_time,
+        data,
         events,
     })
 }
@@ -107,68 +121,42 @@ fn window_of<'a>(events: impl Iterator<Item = &'a StreamEvent>) -> StartWindow {
     })
 }
 
-/// The window as section 6 writes it: `{"count":c}` when it is empty,
-/// and `{"count":c,"first":E,"last":E}` otherwise, each end
-/// `{"seq":s,"created":t}`, `created` written in UTC as an event's is. A
-/// sequence above the protocol's highest is refused, as an event's is,
-/// and a time that cannot be written is refused `internal`.
-fn window_json(window: StartWindow) -> Result<WindowJson, ErrorBody> {
-    Ok(WindowJson {
-        count: window.count(),
-        first: window.first().map(end_json).transpose()?,
-        last: window.last().map(end_json).transpose()?,
+/// `window` as the routes write it: refused when an end's sequence is
+/// above the protocol's highest, as an event's is, and each end's time
+/// written from year 0 ([`from_year_zero`]).
+fn checked_window(window: StartWindow) -> Result<StartWindow, ErrorBody> {
+    let end = |end: WindowEnd| {
+        if !may_issue(end.seq) {
+            return Err(sequence_too_large(end.seq));
+        }
+        Ok(WindowEnd {
+            seq: end.seq,
+            created: from_year_zero(end.created)?,
+        })
+    };
+    Ok(match window {
+        StartWindow::Empty => StartWindow::Empty,
+        StartWindow::Events { count, first, last } => StartWindow::Events {
+            count,
+            first: end(first)?,
+            last: end(last)?,
+        },
     })
 }
 
-/// A window as section 6 writes it, its fields in the protocol's order.
-#[derive(Debug, Serialize)]
-pub(super) struct WindowJson {
-    count: u32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    first: Option<EndJson>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    last: Option<EndJson>,
-}
-
-#[derive(Debug, Serialize)]
-struct EndJson {
-    seq: i64,
-    created: String,
-}
-
-/// One end of a window, refused when its sequence is above the
-/// protocol's highest or its time cannot be written.
-fn end_json(end: WindowEnd) -> Result<EndJson, ErrorBody> {
-    if !may_issue(end.seq) {
-        return Err(sequence_too_large(end.seq));
-    }
-    Ok(EndJson {
-        seq: end.seq.get(),
-        created: time_json(end.created)?,
-    })
-}
-
-/// `time` as the `gotoes` crate writes a time (`MAPPING.md`, "times in
-/// JSON"), in UTC, a time before 0000-01-01T00:00:00Z written as that
-/// time: RFC 3339 cannot write an earlier year, and no event the protocol
-/// carries was created before it, so a start from it selects the same
-/// events (`TIDY.md` "2026-12-23, slice R1" item 5). That crate's
-/// encoding is private to it; its one public type that writes a single
-/// time is [`ErasureConfig`], so the time is written through one, as
-/// `gotoes-protocol` writes its times.
-fn time_json(time: OffsetDateTime) -> Result<String, ErrorBody> {
-    let not_written = || internal("a time cannot be written as RFC 3339 in UTC");
+/// `time`, or 0000-01-01T00:00:00Z for a time before it: RFC 3339 cannot
+/// write an earlier year, and no event the protocol carries was created
+/// before it, so a start from it selects the same events (`TIDY.md`
+/// "2026-12-23, slice R1" item 5). The time is written in UTC through
+/// `gotoes_protocol`'s start data, as an event's is.
+fn from_year_zero(time: OffsetDateTime) -> Result<OffsetDateTime, ErrorBody> {
     let year_zero = OffsetDateTime::from_unix_timestamp(YEAR_ZERO).map_err(|_| not_written())?;
-    let utc = time
-        .max(year_zero)
-        .checked_to_offset(UtcOffset::UTC)
-        .ok_or_else(not_written)?;
-    let mut written = serde_json::to_value(ErasureConfig::at(utc))
-        .map_err(|error| internal(&error.to_string()))?;
-    match written.get_mut("expires_at").map(Value::take) {
-        Some(Value::String(text)) => Ok(text),
-        _ => Err(not_written()),
-    }
+    Ok(time.max(year_zero))
+}
+
+/// The `internal` error body of start data whose time cannot be written.
+fn not_written() -> ErrorBody {
+    internal("a time cannot be written as RFC 3339 in UTC")
 }
 
 /// 0000-01-01T00:00:00Z, in seconds from the Unix epoch: the earliest time

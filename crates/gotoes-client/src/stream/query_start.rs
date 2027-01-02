@@ -2,6 +2,7 @@
 //! `MAPPING.md`, slices B6 and Q2).
 
 use gotoes::{QueryStart, Seq, StartWindow};
+use gotoes_protocol::{StartAt, StartLine};
 use time::OffsetDateTime;
 
 use super::QueryStream;
@@ -23,6 +24,18 @@ pub(crate) struct Started {
     /// Whether the start was a sequence: `after` an integer, or the `id`
     /// not empty.
     pub(super) at_sequence: bool,
+}
+
+impl Started {
+    /// Where the start line `start` has the query start.
+    pub(super) fn of(start: StartLine) -> Self {
+        Self {
+            after: start.after.after(),
+            window: start.data.window,
+            time: start.data.from_time,
+            at_sequence: start.after != StartAt::NoSequence,
+        }
+    }
 }
 
 impl QueryStart for QueryStream {

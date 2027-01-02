@@ -50,7 +50,7 @@ pub(crate) fn required(fields: &mut Fields, name: &str) -> Result<OffsetDateTime
 }
 
 /// The refusal of a time that cannot be written as RFC 3339 in UTC.
-const NOT_IN_UTC: &str = "the time cannot be written as RFC 3339 in UTC";
+pub(crate) const NOT_IN_UTC: &str = "the time cannot be written as RFC 3339 in UTC";
 
 /// `value` converted to UTC. Refuses, with [`NOT_IN_UTC`], a time whose
 /// date in UTC is outside the dates `time` holds.

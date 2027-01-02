@@ -5,7 +5,7 @@ use std::fmt;
 
 use gotoes::{StoreError, StoreErrorKind};
 
-use crate::{BatchSeqRefError, ErrorDecodeError, QueryOptionsError};
+use crate::{BatchSeqRefError, ErrorDecodeError, QueryOptionsError, StartDecodeError};
 
 #[cfg(test)]
 mod tests;
@@ -15,7 +15,7 @@ mod tests;
 /// `Deserialize` does, and are not in it.
 ///
 /// Its text and its kind are those of the error it holds. It has no
-/// source: neither error it holds has one.
+/// source: no error it holds has one.
 ///
 /// # Examples
 ///
@@ -42,6 +42,9 @@ pub enum Error {
     SeqRef(BatchSeqRefError),
     /// A query's options refused.
     QueryOptions(QueryOptionsError),
+    /// A start line or a start frame's data that is not one the answer to
+    /// the request may carry.
+    MalformedStart(StartDecodeError),
 }
 
 impl Error {
@@ -52,6 +55,7 @@ impl Error {
             Self::MalformedErrorBody(error) => error,
             Self::SeqRef(error) => error,
             Self::QueryOptions(error) => error,
+            Self::MalformedStart(error) => error,
         }
     }
 }
@@ -91,5 +95,11 @@ impl From<BatchSeqRefError> for Error {
 impl From<QueryOptionsError> for Error {
     fn from(error: QueryOptionsError) -> Self {
         Self::QueryOptions(error)
+    }
+}
+
+impl From<StartDecodeError> for Error {
+    fn from(error: StartDecodeError) -> Self {
+        Self::MalformedStart(error)
     }
 }

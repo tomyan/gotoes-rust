@@ -43,6 +43,7 @@ mod health;
 mod limits;
 mod query;
 mod seq_ref;
+mod start;
 #[cfg(test)]
 mod support_tests;
 mod time_text;
@@ -56,4 +57,5 @@ pub use health::{HealthEntry, HealthResponse};
 pub use limits::{DEFAULT_WAIT_TIMEOUT, MAX_SEQUENCE, wait_timeout};
 pub use query::{QueryFilter, QueryOptionsError, QueryRequest, QueryRequestOptions};
 pub use seq_ref::{BatchSeqRefError, CheckedBatch, CheckedEvent, SeqRefProblem};
+pub use start::{StartAt, StartData, StartDecodeError, StartExpected, StartLine};
 pub use wire_name::WireName;

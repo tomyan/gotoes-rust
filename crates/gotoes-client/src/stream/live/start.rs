@@ -6,15 +6,14 @@
 use std::ops::ControlFlow;
 
 use gotoes::{Seq, StartWindow};
-use serde_json::value::RawValue;
+use gotoes_protocol::{StartData, StartExpected};
 use time::OffsetDateTime;
 
 use super::{Live, Reader, Step};
 use crate::Error;
 use crate::reconnect_waits::FIRST_WAIT;
 use crate::stream::Started;
-use crate::stream::fields::{field, object};
-use crate::stream::window::{read_from_time, read_window};
+use crate::stream::window::expected;
 
 /// What the first start frame's data gives: its window and its
 /// `from_time`.
@@ -108,36 +107,21 @@ impl Live {
     }
 
     /// The window and the `from_time` a start frame whose data is `data`
-    /// carries, or what is wrong with its data. The data, when there is
-    /// any, must be a JSON object. The window is read only from the first
-    /// start frame of a stream whose request has `latest_n`, and
-    /// `from_time` only from the first start frame of a stream whose
-    /// request starts at a time; each must then be present. Any other
-    /// start frame's (a reconnect's) are not read or checked.
+    /// carries, or what is wrong with its data, read by
+    /// [`StartData::decode_frame`]. The data, when there is any, must be a
+    /// JSON object. The window is read only from the first start frame of
+    /// a stream whose request has `latest_n`, and `from_time` only from
+    /// the first start frame of a stream whose request starts at a time;
+    /// each must then be present. Any other start frame's (a reconnect's)
+    /// are not read or checked.
     fn start_data(&self, data: Option<&str>) -> Result<Read, String> {
-        let fields = match data {
-            Some(data) => Some(
-                serde_json::from_str::<Box<RawValue>>(data)
-                    .ok()
-                    .as_deref()
-                    .and_then(object)
-                    .ok_or("a start frame whose data is not a JSON object")?,
-            ),
-            None => None,
+        let asked = if self.start == FirstStart::Unread {
+            expected(self.resend.asked())
+        } else {
+            StartExpected::default()
         };
-        if self.start != FirstStart::Unread {
-            return Ok((None, None));
-        }
-        let asked = self.resend.asked();
-        let time = read_from_time(fields.as_ref(), asked)?;
-        let Some(latest_n) = asked.latest_n else {
-            return Ok((None, time));
-        };
-        let window = fields
-            .as_ref()
-            .and_then(|fields| field(fields, "window"))
-            .ok_or("the first start frame of a latest_n stream without a window")?;
-        Ok((Some(read_window(window, latest_n, asked.limit)?), time))
+        let read = StartData::decode_frame(data, asked).map_err(|problem| problem.to_string())?;
+        Ok((read.window, read.from_time))
     }
 
     /// An event frame read before the connection's start frame: a

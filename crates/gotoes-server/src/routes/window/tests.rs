@@ -1,5 +1,7 @@
 //! The window the read routes write (`PROTOCOL.md` section 6). New in
-//! slice Q2: Go has no window (`GO-FINDINGS.md` 31).
+//! slice Q2: Go has no window (`GO-FINDINGS.md` 31). Its written form is
+//! tested with `gotoes_protocol`'s start data, where those cases moved in
+//! slice SQ4.
 
 use std::num::NonZeroU32;
 
@@ -7,7 +9,7 @@ use gotoes::{Seq, StartWindow, WindowEnd};
 use gotoes_protocol::{ErrorKind, MAX_SEQUENCE};
 use time::macros::datetime;
 
-use super::{window_json, window_of};
+use super::{checked_window, window_of};
 use crate::routes::scripted_tests::stream_event;
 
 fn end(seq: i64) -> WindowEnd {
@@ -15,28 +17,6 @@ fn end(seq: i64) -> WindowEnd {
         seq: Seq::try_from(seq).expect("a sequence"),
         created: datetime!(2026-11-29 11:15:30.000000001 +01:00),
     }
-}
-
-fn written(window: StartWindow) -> String {
-    serde_json::to_string(&window_json(window).expect("written")).expect("JSON")
-}
-
-#[test]
-fn given_an_empty_window_then_it_is_its_count_alone() {
-    assert_eq!(written(StartWindow::Empty), r#"{"count":0}"#);
-}
-
-#[test]
-fn given_a_window_of_events_then_its_ends_are_written_in_utc_in_the_protocols_order() {
-    let window = StartWindow::Events {
-        count: NonZeroU32::new(2).expect("not zero"),
-        first: end(3),
-        last: end(9),
-    };
-    assert_eq!(
-        written(window),
-        r#"{"count":2,"first":{"seq":3,"created":"2026-11-29T10:15:30.000000001Z"},"last":{"seq":9,"created":"2026-11-29T10:15:30.000000001Z"}}"#
-    );
 }
 
 #[test]
@@ -47,7 +27,7 @@ fn given_an_end_above_the_highest_sequence_then_it_is_refused_internal() {
             first: end(first),
             last: end(last),
         };
-        let refused = window_json(window).expect_err("refused");
+        let refused = checked_window(window).expect_err("refused");
         assert_eq!(refused.kind, ErrorKind::Internal);
         assert!(
             refused.message.contains("above the protocol's highest"),
@@ -59,7 +39,7 @@ fn given_an_end_above_the_highest_sequence_then_it_is_refused_internal() {
         first: end(MAX_SEQUENCE),
         last: end(MAX_SEQUENCE),
     };
-    assert!(window_json(highest).is_ok());
+    assert!(checked_window(highest).is_ok());
 }
 
 #[test]
@@ -74,4 +54,21 @@ fn given_held_events_then_their_window_is_their_count_and_ends() {
         window.last().map(|end| end.created),
         Some(held[2].event.metadata.created)
     );
+}
+
+#[test]
+fn given_an_end_created_before_year_0_then_it_is_written_from_year_0() {
+    let year_zero = datetime!(0000-01-01 00:00 UTC);
+    let early = WindowEnd {
+        seq: Seq::try_from(1).expect("a sequence"),
+        created: datetime!(-0001-06-01 00:00 UTC),
+    };
+    let window = StartWindow::Events {
+        count: NonZeroU32::MIN,
+        first: early,
+        last: early,
+    };
+    let checked = checked_window(window).expect("checked");
+    assert_eq!(checked.first().map(|end| end.created), Some(year_zero));
+    assert_eq!(checked.last().map(|end| end.created), Some(year_zero));
 }

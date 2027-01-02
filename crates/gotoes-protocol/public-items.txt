@@ -20,5 +20,10 @@ QueryRequest
 QueryRequestOptions
 SeqRef
 SeqRefProblem
+StartAt
+StartData
+StartDecodeError
+StartExpected
+StartLine
 WireName
 wait_timeout

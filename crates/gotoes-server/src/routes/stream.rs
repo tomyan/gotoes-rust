@@ -41,9 +41,9 @@ use super::error_body::{error_response, may_issue};
 use super::filter_limits::check_filter_limits;
 use super::parameter::{parameter, refused};
 use super::visible::{Visible, limit_after_filter_map};
-use super::window::{WindowJson, open_read, starts_at_sequence};
+use super::window::{open_read, starts_at_sequence};
 use crate::NonZeroDuration;
-use crate::frame::{StartAt, StartFrame};
+use crate::frame::StartFrame;
 use crate::longest_wait::{LONGEST_WAIT, after};
 use crate::resume::resume_start;
 use crate::routes::Shared;
@@ -166,28 +166,11 @@ where
     E: gotoes::StoreError + 'static,
 {
     let opened = open_read(events, filter_map, limit).await?;
-    let at = at_sequence.then_some(StartAt::After(opened.after));
-    let at = at.unwrap_or(StartAt::NoSequence);
-    let data = StartData {
-        window: opened.window.as_ref(),
-        from_time: opened.from_time.as_deref(),
+    let start = StartFrame {
+        at: opened.start_at(at_sequence),
+        data: opened.data,
     };
-    let window = (data.window.is_some() || data.from_time.is_some())
-        .then(|| serde_json::to_string(&data))
-        .transpose()
-        .map_err(|error| ErrorBody::new(ErrorKind::Internal, error.to_string()))?;
-    Ok((StartFrame { at, window }, opened.events))
-}
-
-/// The start frame's `data:` line, `{"window":W}` or `{"from_time":T}`;
-/// a start frame has neither when its query has no `latest_n` and does
-/// not start at a time.
-#[derive(serde::Serialize)]
-struct StartData<'a> {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    window: Option<&'a WindowJson>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    from_time: Option<&'a str>,
+    Ok((start, opened.events))
 }
 
 /// The 200 response that carries `frames`, with section 7's headers.

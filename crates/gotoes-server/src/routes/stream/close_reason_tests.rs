@@ -8,14 +8,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gotoes::{EventStore, HealthReporter, StoreErrorKind};
-use gotoes_protocol::MAX_SEQUENCE;
+use gotoes_protocol::{MAX_SEQUENCE, StartAt, StartData};
 use gotoes_testkit::next_within;
 use http::StatusCode;
 
 use super::super::authorised_support_tests::{Bearer, FeedOrigin, OwnEvents, OwnScope};
 use super::super::scripted_tests::{refused, store, stream_event};
 use super::support_tests::{Spy, Spying, stream, stream_as};
-use crate::frame::{StartAt, StartFrame};
+use crate::frame::StartFrame;
 use crate::{CloseReason, NonZeroDuration, Observation, RequestLimits, Server, StreamSettings};
 
 /// The observations of a server, in order.
@@ -137,10 +137,12 @@ async fn given_an_observer_when_the_other_settings_are_given_after_it_then_it_is
 }
 
 /// The start frame `id: 0`, with no window.
-const START_AT_0: StartFrame = StartFrame {
-    at: StartAt::After(None),
-    window: None,
-};
+fn start_at_0() -> StartFrame {
+    StartFrame {
+        at: StartAt::Beginning,
+        data: StartData::default(),
+    }
+}
 
 // Polls the frames themselves, not through an HTTP body: a body that
 // yields empty chunks is polled again without yielding to the runtime,
@@ -162,7 +164,7 @@ async fn given_frames_when_polled_then_each_is_handed_over_whole() {
         ),
         None,
     );
-    let opening: super::frames::Opening<_> = Box::pin(async move { Ok((START_AT_0, events)) });
+    let opening: super::frames::Opening<_> = Box::pin(async move { Ok((start_at_0(), events)) });
     let never_ended = Box::pin(std::future::pending());
     let mut frames = pin!(super::frames::Frames::new(
         opening,
