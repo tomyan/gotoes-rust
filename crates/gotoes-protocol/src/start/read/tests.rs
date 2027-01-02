@@ -288,6 +288,10 @@ fn given_window_ends_that_cannot_hold_the_count_then_they_are_refused() {
             "a window of 3 events from sequence 4 to 5",
         ),
         (
+            format!(r#"{{"count":3,"first":{},"last":{}}}"#, at("1"), at("2")),
+            "a window of 3 events from sequence 1 to 2",
+        ),
+        (
             format!(r#"{{"count":1,"first":{},"last":{}}}"#, at("3"), at("4")),
             "a window of 1 event whose first is not its last",
         ),
@@ -327,6 +331,17 @@ fn given_a_good_window_then_it_is_read_with_its_ends() {
         };
         assert_eq!(read(&window), Some(events), "{window}");
     }
+}
+
+// New (slice SQ4, mutation gate): the room between the ends is their
+// difference and one, whatever the sequences.
+#[test]
+fn given_ends_far_from_sequence_1_with_room_for_the_count_then_the_window_is_read() {
+    let expected = StartExpected::default().with_window(at_most(3));
+    let (ten, twelve) = (end_text("10", CREATED), end_text("12", CREATED));
+    let data = format!(r#"{{"window":{{"count":3,"first":{ten},"last":{twelve}}}}}"#);
+    let read = StartData::decode_frame(Some(&data), expected).expect("read");
+    assert_eq!(read.window.map(|window| window.count()), Some(3));
 }
 
 #[test]
