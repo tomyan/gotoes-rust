@@ -1,57 +1,38 @@
-Commit: 8474765eb9096f8918586d8fac8427702b09bc78
+Commit: 5fc4c44a9f003ea22b951d279c2b45c7dd7233ce
 Verdict: pass
 
-# Fidelity review, slice SQ4
+# Fidelity review, slice SQ4: confirm pass
 
-Base c466c387 (origin/main). Go reference `/home/user/gotoes` at 8fb72a140c0208210129ad3ceffb2b3e501fd09d. Reviewed in a scratch worktree with its own target directory. Run at the reviewed commit, with timeouts:
+This is a confirm pass over `git diff 8474765e 5fc4c44a`, the changes since the first pass (commit 8474765e, verdict pass). Those changes are c40104d9, which answers the first pass's findings, and 5fc4c44a, which adds tests for the adversary's round 1 survivors. Base c466c387 (origin/main). Go reference `/home/user/gotoes` at 8fb72a1.
 
-- `gotoes-sqlite --test served`: 13 passed.
-- `gotoes-sqlite --lib` health and erasure_overdue tests: 17 passed, including `served_tests`.
-- `gotoes-protocol` start tests: all passed.
-- `gotoes-postgres --lib erasure_overdue`: the 6 unit tests passed. The 2 database tests in the same filter fail here because `GOTOES_TEST_PGPORT` is unset (no PostgreSQL in the session). The slice does not touch them.
+I ran the tests in a scratch worktree at 5fc4c44a, with its own target directory, and removed both afterwards. Every run had a timeout:
 
-I ran Go's RFC 3339 cases with go1.27.5 (`time.Date(...).Format(time.RFC3339)`). All eleven new cases and the existing `-00:30` case give exactly the text the Rust test expects.
+- `gotoes-sqlite --test served`: 13 passed. The shutdown test alone, run three more times: passed each time (0.32 s).
+- `gotoes-protocol` start tests: 32 passed.
+- `gotoes-server --lib routes::window`: 6 passed, including the two new tests.
+- `gotoes-client --test client live_window`: 9 passed, including the new test.
 
 ## Go tests and their status
 
-| Go test (file:line) | Status | Rust test |
+Nothing the first pass mapped has changed. The diff touches no test that ports a Go test. It removes no test and no table case. The only changed assertion is the restarted sequence in `tests/served/shutdown.rs`, which goes from 3 to 4. It changes because the held append now takes sequence 3. The test also reads 3 and then 4 from the resumed stream, so it checks more than before, not less. Every row of the first pass's table (`TestAddEvent` through `TestExample_NewStyle` under `assert_all_stores`, the served factory, the nine contracts, the served health route for `postgresstore/health_erasure_test.go:55`, the RFC 3339 cases) keeps the Rust test it had at 8474765e. No Go test is missing or weakened.
+
+## Earlier findings
+
+1. **Provenance comments that were not true: answered.** The five protocol read tests now say "New (slice SQ4): the checks of the client's `read_window` (slices Q2 and R1)". The module comment says that the client's old unit test checked only the count against `latest_n` and `limit`, and that the cases are new. This matches the base, where the client's window tests held only that test and the section 2 integer test. The comment in the client's `stream/window/tests.rs` no longer says the checks moved. It now says they are `gotoes_protocol`'s and tested there, and that the integer test went with the reading of integers. That is accurate.
+2. **`-0` and the missing number forms: answered.** `after` refuses `-1`, `-0`, `1.0`, `1e3` and `"4"`. `count` refuses `-1`, `1.0`, `1e0`, `-0` and `"1"`. `seq` refuses `0`, `-1`, `-0`, `3.0`, `3e0`, 2^53, `null` and `"3"`. So each of the three refuses a fraction, an exponent, both signs and a string, as TIDY.md "2027-01-02, slice SQ4" item 6 now says.
+3. **SQLite served shutdown without an append in flight: answered.** The test now sends an append's head and all of its body but the last byte before it sends the signal. After 100 ms it checks that the serve task has not finished. It then sends the last byte and checks for `200 OK` and `{"seq":3}`, and only after that awaits the serve task. This is the "waits" check of `gotoes-postgres`'s `served_shutdown_tests.rs`. There the append is held by a table lock; here it is held in its request. TIDY.md item 3 records the reason, and the new point (d) for the founder records the early `database is locked` refusal that ruled out a lock. Go has no shutdown, so no Go provenance applies. The test's comment says "New (module comment)".
+4. **Year 0 test without its own comment: answered.** `given_an_end_created_before_year_0_then_it_is_written_from_year_0` now says it is new in SQ4 and that the old `time_json` wrote from year 0. TIDY.md item 5 supports this.
+
+## New tests (5fc4c44a) and where they come from
+
+| Rust test | Says where it comes from | Go support |
 |---|---|---|
-| `TestAddEvent` (internal/testutil/eventstore_test.go:22), under `RunWithAllStores` client-server | ported | `gotoes-sqlite` tests/served/suites.rs `given_the_tests_of_every_store_then_the_served_store_keeps_them` (`assert_all_stores`) |
-| `TestIdempotency` (eventstore_test.go:59) | ported | same |
-| `TestQueryEvents` (eventstore_test.go:94) | ported | same |
-| `TestQueryWithFilters` (eventstore_test.go:141) | ported | same |
-| `TestWaitForSequence` (eventstore_test.go:201) | ported | same |
-| `TestStreaming` (eventstore_test.go:232) | ported | same |
-| `TestExample_NewStyle` (internal/testutil/example_migration_test.go:47) | ported | same |
-| `TestExample_OldStyle`, `TestExample_Specific` (example_migration_test.go:22, :73) | not applicable to this slice | Go runs them on named memory factories only, not on every store. Their port predates this slice. |
-| `MemoryClientServerFactory` / `PostgresClientServerFactory` (internal/testutil/harness.go:38, :79) | ported | tests/served/factory.rs `Served`: a client of a server on loopback over a new SQLite file per case, started as Go's factories start their stores |
-| `RunStartPositionContract` (start_position_contract.go:38) | ported | suites.rs `given_the_start_position_contract_then_the_served_store_keeps_it`. `NOW_START = AfterNewest`, as in the direct SQLite factory (tests/contracts.rs) and memorystore/start_position_test.go:11 |
-| `RunTimeErasureContract` (time_erasure_contract.go:14) | ported | `given_the_time_erasure_contract_then_the_served_store_keeps_it` |
-| `RunFromLatestSchemaTypeContract` (from_latest_schema_type_contract.go:41) | ported | `given_the_latest_schema_type_contract_then_the_served_store_keeps_it` |
-| `RunReservedKeyContract` (reserved_key_contract.go:35) | ported | `given_the_reserved_key_contract_then_the_served_store_keeps_it` |
-| `RunSeqRefEncodingContract` (seq_ref_encoding_contract.go:160) | ported | `given_the_seq_ref_encoding_contract_then_the_served_store_keeps_it` |
-| `RunSnapshotAppendContract` (snapshot_append_contract.go:22) | ported | `given_the_snapshot_append_contract_then_the_served_store_keeps_it` |
-| `RunStoreLifecycleContract` (store_lifecycle_contract.go:35) | ported, same shortfall as on memory and PostgreSQL | `given_the_store_lifecycle_contract_then_the_served_store_fails_only_where_the_wire_has_no_stream_closed`. Its `#[should_panic(expected = ...)]` text is word for word the same as in gotoes-client tests/contracts/lifecycle.rs and gotoes-postgres served_kit_tests.rs (TIDY.md "2026-12-07, slice B5" item 1). The direct SQLite run (tests/contracts.rs) passes the whole suite. |
-| `RunBehindConsumerContract` (behind_consumer_contract.go:47) | ported | `given_the_behind_consumer_contract_then_the_served_store_keeps_it`. `buffer` is left at its default (`Unbuffered`), as in the direct SQLite factory. |
-| `RunStreamOrderingContract` (stream_ordering_contract.go:48) | ported (the cases that need no append held in flight, as on every other factory) | `given_the_stream_ordering_contract_then_the_served_store_keeps_it` |
-| `RunStreamLifecycleContract`, `RunPayloadDecodeContract`, `RunPayloadIsolationContract`, `RunExternalRegistryContract`, filter contract (memorystore/*_test.go) | not applicable to the served run | Go runs these on its stores only, never through a server. The PostgreSQL and memory served runs leave them out too. |
-| `TestHealth_GivenErasureRefusedForWantOfDelete_ThenWritesRefusedAtTheFirstRunAndErasureOverdueAtTheSecond_UntilARunSucceeds` (postgresstore/health_erasure_test.go:55), through the server | ported; the route is new and the test says so | gotoes-sqlite src/health/tests/served_tests.rs `given_erasure_overdue_on_a_file_then_the_health_route_serves_it_until_a_run_succeeds`. The served body equals `HealthResponse::from(&store.health())` in full, including the detail. The state is `degraded` with condition `erasure_overdue`, and `ok` with no reasons once a run succeeds. Go has no health route; the module comment says so. The direct store tests of this Go test and of :71 (`given_erasure_overdue_when_a_failed_run_finds_nothing_due_then_it_clears_at_that_run`) predate this slice and are unchanged. |
-| `TestDefaultOnReaderError_GivenAFailedErasureRun_...` (postgresstore/reader_error_test.go:140 table) and `erasureOverdue` (erase_expired.go:80) on SQLite | unchanged by this slice, still ported | gotoes-sqlite src/health/tests.rs (e.g. `given_events_due_and_not_when_the_age_is_measured_then_it_is_the_oldest_s_or_zero`), gotoes-postgres src/erasure_overdue/tests.rs |
-| `time.Format(time.RFC3339)` as used by `describeErasureOverdue` (postgresstore/health_details.go:39) and endpoint.go:83 | ported; Go's behaviour checked | src/erasure_overdue/tests.rs `given_times_then_they_are_written_in_go_s_rfc3339_layout` (unchanged) and the new `given_a_year_below_zero_or_an_offset_of_seconds_then_they_are_written_as_go_writes_them`. All 11 cases match go1.27.5 output: -0001, -0999, -9999, 0000, offsets -30/-59/+30 s as `+00:00`, -90 s as `-00:01`, -3629 s as `-01:00`, +3690 s as `+01:01`, and year -1 with -30 s. Go has no test of this text; the Rust test names Go's `appendFormat` as its source. The test runs in both crates, because gotoes-sqlite compiles the file by `#[path]`. |
-| Start line and start frame data (decision 110) | no Go test (GO-FINDINGS.md 31) | Nothing to port. Each new module comment says "No Go test". The client and server integration tests under `tests/` are byte-for-byte unchanged (`git diff --stat` is empty). |
+| gotoes-server `routes/window/tests.rs` `given_one_end_whose_sequence_and_time_are_refused_then_the_sequence_is_named` | "New (adversary, slice SQ4, survivor 2)" | None needed. Go has no window (GO-FINDINGS.md 31; the module comment says so). It checks the order TIDY.md item 5 describes: an end's sequence, then its time. |
+| gotoes-server `routes/window/tests.rs` `given_a_filter_map_then_the_window_it_counts_is_checked_as_the_stores_is` | "New (adversary, slice SQ4, survivor 1)" | None needed, for the same reason. It checks the same clamp and refusal as the store's window (decision 110). |
+| gotoes-client `tests/client/live_window.rs` `given_a_reconnects_start_frame_whose_data_is_not_an_object_then_it_is_a_malformed_response` | "New (adversary, slice SQ4, survivor 3)" | None needed. Go has no start frame. It cites the `StartExpected` row. |
 
-No Go test is missing or weakened.
+Each new test names its source. None asserts behaviour that contradicts Go, because Go has none of these features. The MAPPING.md dependency row now lists `tokio`'s `io-util`, which the new shutdown test uses. That is test code only and not a fidelity matter.
 
-## Findings
+## New findings
 
-None of the following is a missing or weakened port of a Go test, so none of them changes the verdict. I report them so that the lead and the other reviewers can act on them.
-
-1. **Provenance comments that are not true.** gotoes-protocol src/start/read/tests.rs marks five tests "Moved from the client's `stream/window/tests.rs` (slices Q2 and R1)". At c466c387 that file held only `given_json_numbers_then_only_section_2_integers_are_read` and `given_a_limit_and_latest_n_then_the_count_is_checked_against_the_smaller`. None of the window-problem texts these tests assert appears in any test at the base: `git grep` at c466c387 finds them only in `src/stream/window.rs`, plus some fragments in `tests/client/query_start_line.rs`, which still exists. So these tests are new, not moved. The module comment rightly says "No Go test", so no Go provenance is claimed falsely. The comment on the client's `stream/window/tests.rs` says "the window's own checks moved" and overstates in the same way. The "Moved from the server's `window_json` tests" comments in src/start/tests.rs are accurate: same inputs, same expected text, now wrapped in `{"window":...}`.
-
-2. **A Rust-only case lost in the move (no Go test).** The old client test `given_json_numbers_then_only_section_2_integers_are_read` refused `"-0"` and `null` and read `"7"`/`"0"`. The protocol tests refuse `null` only for `seq`, and refuse `"-0"` nowhere. TIDY.md "2027-01-02, slice SQ4" item 6 says the read tests refuse a fraction, an exponent, a sign and a string for each of `after`, `count` and `seq`. In fact `count` has no exponent or string case, and `seq` has no fraction or exponent case. All three go through the one `integer` function, so this behaviour is still covered through `after`. The `-0` input is the only one now untested.
-
-3. **The SQLite served shutdown test checks less than the PostgreSQL test it mirrors (no Go test).** gotoes-postgres `served_shutdown_tests.rs` also checks that an append held in progress completes before the serve future returns ("waits"). gotoes-sqlite tests/served/shutdown.rs has no append in flight at the shutdown. MAPPING.md Area S's test row says these tests cover "the shutdown's end of streams and waits". TIDY.md item 3 explains only the restart on one file, not the missing held append. On SQLite, an append can be held by another connection holding the write lock, as `health/tests.rs`'s `nothing_due_and_locked` does. Go has no shutdown (TIDY.md "2026-12-14, slice H4"), so this is for the adversary and cold reviews, not a fidelity failure.
-
-4. **New behaviour is labelled as new.** served/start.rs, served/shutdown.rs, served_tests.rs, gotoes-dev-server tests/sqlite_file.rs and src/store/tests.rs, and the protocol start tests each say "No Go test" or "New". The new server test `given_an_end_created_before_year_0_then_it_is_written_from_year_0` (gotoes-server src/routes/window/tests.rs) has no comment of its own. It relies on the module comment, "New in slice Q2: Go has no window", which is enough.
-
-No Rust test asserts behaviour that no Go test or Go source supports. The RFC 3339 edge cases were checked against Go. The served health route, the dev-server variable and the start types are founder decisions 105, 110 and 115, and their tests say so.
+None that affect fidelity. One cosmetic point: the first two lines of the module comment in `gotoes-sqlite/tests/served/shutdown.rs` are no longer wrapped to the width of the rest of the comment. That is for the cold review or TIDY.md, not this review.
