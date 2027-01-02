@@ -1,62 +1,59 @@
-Commit: 81de989fe38d997d9df1a0be3429324283e9ea31
-Verdict: fail
+Commit: 5f4a202edb7e39da4677de838d5a183c15b61b44
+Verdict: pass
 
-Confirm pass of slice SQS's rows (founder decision 24) at 81de989f, against the first review at 93b203dd (eight findings, kept below). Scope: `git diff 93b203dd 81de989f -- MAPPING.md`, in the sections "SQLite as a backend (slice SQS)" (Area S) and "The start line and the start frame's data (slice SQS)" (Area B). I checked the rows against the code at 81de989f. Slice SQ4's code changes between the two commits are outside this review. I did not run the gate: this review covers rows only.
+Third pass (confirm) of slice SQS's rows (founder decision 24), at 5f4a202e. The first review was at 93b203dd (eight findings); the second, at 81de989f, left one open: the untrue part of finding 2. Between 81de989f and 5f4a202e, `MAPPING.md` changes in that one sentence only (`git diff 81de989f 5f4a202e -- MAPPING.md`). I checked each finding against the rows at 5f4a202e and the code they describe. I did not run the gate: this review covers rows only.
 
-Seven of the eight findings are fixed. Finding 2 is fixed only in part: one statement in it is still untrue, and that is the reason for the fail.
+The verdict rests on the rows' idiom and on whether what they say is true. It does not settle who approves them; see finding 7.
 
-## The earlier findings, checked against 81de989f
+## The findings, checked against 5f4a202e
 
-### 1. The time refusal's text and when it happens: fixed
+### 1. The time refusal's text and when it happens: fixed (at 81de989f)
 
-The StartData row now states three things:
-- The server serialises the start's data once in `open_read`, before the 200 and before the stream's first item is read.
-- The failure is answered `internal` with `the start could not be written: a time cannot be written as RFC 3339 in UTC`: 500 on the query route, `gotoes.error` in place of the start frame on the stream route.
-- The serializer's text is not sent.
+The server serialises the start's data once in `open_read`, before the 200. It answers a failure `internal` with today's text, `the start could not be written: a time cannot be written as RFC 3339 in UTC` (500 on the query route, `gotoes.error` on the stream route), and does not send the serializer's text. This matches `routes/window.rs:159-173` and `query.rs:54-57`.
 
-This matches today's `routes/window.rs:159-173` and `query.rs:54-57`. Because the same value is written again later, the later writing cannot fail on a time. The row now describes the failing case as "a date in UTC after 9999-12-31", which is the case that can happen.
+### 2. Which tests change: fixed (at 5f4a202e)
 
-### 2. Which tests change: fixed in part (still open)
+The Area B intro now says three things:
+- The `window_json` cases of `routes/window/tests.rs`, and every case of the client's `stream/window/tests.rs` (`read_window`), move to `gotoes-protocol`.
+- The `window_of` case stays in the server.
+- The clamp to year 0 stays tested in `routes/start_time_tests.rs`.
 
-The intro now names the unit tests that move. Two parts of what it says about `crates/gotoes-server/src/routes/window/tests.rs` are untrue:
-- **It names `time_json`, but no case there tests `time_json`.** The file imports only `window_json` and `window_of` (line 10). Its cases test `window_json` (lines 25-45) and `window_of` (line 66).
-- **It says the file moves "with every case [it holds]", but one case cannot move.** The case at line 66, `given_held_events_then_their_window_is_their_count_and_ends`, tests `window_of`. That function is the server's count of a window through the filter/map. These rows keep it in the server (`open_read` still builds the window), and it is private to `gotoes-server`, so `gotoes-protocol` cannot test it.
+This matches the files:
+- `routes/window/tests.rs` holds `window_json` cases at lines 25-45 and the `window_of` case at line 66. It has no `time_json` case, and the sentence no longer names one.
+- `routes/start_time_tests.rs:38` tests the clamp.
+- The route tests the intro names, `routes/query_start_tests.rs` and `routes/stream/start_tests.rs`, exist.
 
-Fix: say that the `window_json` cases move and the `window_of` case stays in the server, and drop `time_json` from that parenthesis. The clamp to year 0 stays tested where it is, in `routes/start_time_tests.rs:38`.
+### 3. `StartAt`'s shape: fixed (at 81de989f)
 
-The rest of the finding is fixed:
-- The route tests named (`routes/query_start_tests.rs`, `routes/stream/start_tests.rs`, `gotoes-client/tests/client/`) exist.
-- The client's `stream/window/tests.rs` does test `read_window`.
+`StartAt { Beginning, After(Seq), NoSequence }`, with `From<Option<Seq>>`. The row gives the reason for keeping it exhaustive.
 
-### 3. `StartAt`'s shape: fixed
+### 4. `StartDecodeError` and the crate's error: fixed (at 81de989f)
 
-`StartAt { Beginning, After(Seq), NoSequence }`, with `From<Option<Seq>>` (`None` is `Beginning`, `Some(s)` is `After(s)`). The row states that the route chooses `NoSequence` because it knows the request's start. The reason for keeping it exhaustive is stated.
+It implements `gotoes::StoreError` with kind `Other`, and `gotoes_protocol::Error` gains `MalformedStart(StartDecodeError)` with a `From`. This is consistent with `ErrorDecodeError` and the W-4 row.
 
-### 4. `StartDecodeError` and the crate's error: fixed
+### 5. "A seed mismatch": fixed (at 81de989f)
 
-It now implements `gotoes::StoreError` with kind `Other`, and `gotoes_protocol::Error` gains `MalformedStart(StartDecodeError)` with a `From`. This is consistent with `ErrorDecodeError` and with the W-4 row. `Error`'s text, kind and source are taken from the error it holds, as its other variants are (`crates/gotoes-protocol/src/error.rs:48-74`).
+It is removed. The errors listed are the ones `SqliteStore::open` can give.
 
-### 5. "A seed mismatch": fixed
+### 6. Order, path form and message form: fixed (at 81de989f)
 
-It is removed. The list left (SQLite cannot open or create the file; not a database; a database this store did not write) matches the errors `SqliteStore::open` can give.
+All three are stated, and they extend H5's order. The `sqlite: open: ` prefix is confirmed at `crates/gotoes-sqlite/src/open.rs:247-248`.
 
-### 6. Order, path form and message form: fixed
+### 7. Points for the founder: stated in the rows; approval may need the founder
 
-- **Order.** Address argument, then `GOTOES_DEV_SERVER_TRUST`, then the new variable (empty refused, exit status 2), then the runtime, then open and start, then bind. This extends H5's order and matches `main.rs`'s structure.
-- **Path form.** The path is written as `Path::display` writes it, with U+FFFD for bytes that are not UTF-8.
-- **Message form.** `gotoes-dev-server: <path>: <Display>`. The row states that the reachable `OpenError` variants begin `sqlite: open: `; `crates/gotoes-sqlite/src/open.rs:247-248` confirms this for `Storage` and `Unusable`. `SeedMismatch`'s text does not begin that way, but the binary cannot meet it.
+The section's intro lists (a), (b) and (c). For (c), the image is left unchanged and `deploy/README.md` does not suggest the variable, so the rows do not expose a durable store that checks no caller.
 
-### 7. Points for the founder: answered in the rows
+(a) and (b) are still choices these rows carry out if approved:
+- (a) the development binary gains a store whose events outlive it;
+- (b) it gains no PostgreSQL option, although decision 105 places SQLite "beside memory and PostgreSQL".
 
-The section's intro now lists (a), (b) and (c) for the founder. For (c), the row makes no change to the image: `deploy/README.md` does not suggest the variable, and the row records why (the image trusts every caller on `0.0.0.0`). This removes the security exposure from the rows themselves.
+Decision 112 keeps for the founder any row that settles a behaviour the decisions leave open, and the scope of a component. So approval of these rows may need the founder, unless the founder has already agreed to (a) and (b). That decision is the lead's. It is not a defect in the rows, which state the points plainly.
 
-(a) and (b) remain choices that these rows carry out if approved. The dev binary gains a persistent backend and PostgreSQL gets no option. So, under decision 112, approval of these rows is the founder's unless the founder has already agreed to (a) and (b). That routing is the lead's decision, and the rows state the points plainly, so it is not a defect in the rows.
+### 8. Minor statements: fixed (at 81de989f)
 
-### 8. Minor statements: fixed
-
-- The unstated purpose given for the busy timeout is removed.
-- The variable is now `GOTOES_DEV_SERVER_SQLITE_FILE`, with its reason stated ("named for its value, a file").
+- The sentence giving a purpose to the busy timeout is removed.
+- The variable is `GOTOES_DEV_SERVER_SQLITE_FILE`, with its reason stated.
 
 ## New findings
 
-None. The revised text quotes every refusal and written form as the code writes it (checked again against `start_line.rs`, `live/start.rs`, `stream/window.rs`, `frame.rs`, `query.rs`, `stream.rs`).
+None.
