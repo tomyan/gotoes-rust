@@ -1,5 +1,31 @@
-Commit: 5f9835c67246fdedf0eb787ecbcf1e45edf14b45
+Commit: 9648c14de2e227bb53e7556511b925a3957f0253
 Verdict: pass
+
+# Confirm pass at 9648c14de2e227bb53e7556511b925a3957f0253
+
+Since 5f9835c, the only commit outside `reviews/` is 9648c14d. It adds test
+cases and removes none:
+
+- `gotoes-postgres/src/erasure_overdue/tests.rs`,
+  `given_times_then_they_are_written_in_go_s_rfc3339_layout`, gets a new case:
+  `2027-01-01 09:30:15 -00:30` gives `2027-01-01T09:30:15-00:30`. Go 8fb72a1's
+  `time.RFC3339` writes this: `appendFormatRFC3339` writes `-` for a negative
+  offset in minutes, then the hours as two digits, then the minutes. The case
+  uses the same `assert_eq!` as the other cases.
+- `gotoes-sqlite/src/health/tests.rs`,
+  `given_events_due_and_not_when_the_age_is_measured_then_it_is_the_oldest_s_or_zero`,
+  gets two new cases. One second before the event becomes erasable
+  (`MARGIN - 1 s`), the age is zero. 500 ms after it becomes erasable, the age
+  is 500 ms. Go's `erasureOverdue` gives the same results: zero when no
+  expiry is before `erasableBefore`, otherwise `erasableBefore.Sub(oldest)`
+  to the nanosecond. The existing cases and their assertions are unchanged.
+
+I ran the commit in a scratch worktree with its own target directory,
+since removed. The gotoes-sqlite lib tests pass (297), and so do
+gotoes-postgres's `erasure_overdue::tests` (5). Nothing is missing or
+weakened, and the new cases agree with Go. Verdict: pass.
+
+# Earlier review, at 5f9835c67246fdedf0eb787ecbcf1e45edf14b45
 
 # Slice T28: fidelity review
 
