@@ -1,143 +1,134 @@
-Commit: 8474765eb9096f8918586d8fac8427702b09bc78
-Verdict: fail
+Commit: 5fc4c44a9f003ea22b951d279c2b45c7dd7233ce
+Verdict: capped
 
-Test adversary, round 1, slice SQ4. Base c466c387. Each attempt was built
-in a scratch worktree with its own target directory and run with
-`cargo nextest run` on the crates named (`-p gotoes-protocol -p
-gotoes-server -p gotoes-client -p gotoes-dev-server -p gotoes-sqlite`, and
-`-p gotoes-postgres` for `format_rfc3339`). The unchanged commit passes
-all 1221 tests of the first five crates.
+Test adversary, round 2 (the last round; the cap is two), slice SQ4. Base
+c466c387. Each attempt was built in a scratch worktree with its own target
+directory and run with `cargo nextest run` on `gotoes-protocol`,
+`gotoes-client` and `gotoes-server` (847 tests). The unchanged commit
+passes all 1224 tests of those three crates together with
+`gotoes-dev-server` and `gotoes-sqlite`. No library code changed between
+8474765e (round 1) and this commit: c40104d9 and 5fc4c44a change tests,
+comments, `MAPPING.md` and `TIDY.md` only.
 
-## Survivors
+## Round 1 survivors
 
-### 1. A filter/map's window is neither checked nor clamped (class b)
+Each round 1 variant was applied again to this commit.
 
-`crates/gotoes-server/src/routes/window.rs:69` and `:85`: the window is
-checked straight after the store gives it, not after the filter/map counts
-it. The check at line 85 is removed:
+1. A filter/map's window is checked before the filter/map counts it
+   (`routes/window.rs`, `checked_window` moved to straight after
+   `events.window()`). Now refused by
+   `routes::window::tests::given_a_filter_map_then_the_window_it_counts_is_checked_as_the_stores_is`.
+2. One window end checks its time before its sequence (`checked_window`'s
+   `end`). Now refused by
+   `routes::window::tests::given_one_end_whose_sequence_and_time_are_refused_then_the_sequence_is_named`.
+3. A reconnect's start frame data is not checked to be an object
+   (`live/start.rs` `start_data` returns early for a reconnect). Now refused
+   by
+   `live_window::given_a_reconnects_start_frame_whose_data_is_not_an_object_then_it_is_a_malformed_response`.
 
-```diff
-     let window = events.window().await.map_err(refused)?;
-+    let window = window.map(checked_window).transpose()?;
-     ...
--    let window = window.map(checked_window).transpose()?;
-     let data = StartData::default();
-```
+## New survivors
 
-Wrong behaviour: with a read scope's filter/map, the window counted from
-the held events (`window_of`) is written with no check. An end created
-before 0000-01-01 is not written from year 0 (the start data then fails to
-serialise and the read is refused `internal`), and an end whose sequence is
-above `MAX_SEQUENCE` is not refused as above the protocol's highest. The
-store's own window, which is not what is sent, is checked, so a store
-window with a bad end is refused even when the filter/map's window is good.
-Rule broken: `open_read`'s doc and `MAPPING.md` Area B (slice SQ4): the
-routes refuse a sequence above `MAX_SEQUENCE` and clamp a time before year
-0000 before they make the value; `checked_window` is the check of the
-window the routes write. This is an easy mistake to make when the order of
-steps changes. It changes results only for events created before year 0 or
-sequences above 2^53 − 1, so it is class (b).
-Caught by: nothing (366 of 366 `gotoes-server` tests pass).
-Test needed: a `latest_n` read under a read scope with a filter/map, whose
-passed event was created before year 0, writes that window end's `created`
-as `0000-01-01T00:00:00Z`. Or: a passed event whose sequence is above
-`MAX_SEQUENCE` is refused `internal` as above the protocol's highest, and
-a store window with a bad end that the filter/map drops is not refused.
+### 1. A start time or window end is clamped by its year as written, not as an instant (class b)
 
-### 2. One window end checks its time before its sequence (class b)
-
-`crates/gotoes-server/src/routes/window.rs:137`, in `checked_window`'s
-`end`:
+`crates/gotoes-server/src/routes/window.rs:163`, `from_year_zero`:
 
 ```diff
-     let end = |end: WindowEnd| {
-+        let created = from_year_zero(end.created)?;
-         if !may_issue(end.seq) {
-             return Err(sequence_too_large(end.seq));
-         }
-         Ok(WindowEnd {
-             seq: end.seq,
--            created: from_year_zero(end.created)?,
-+            created,
-         })
-     };
+-    let time = time.max(year_zero);
++    let time = if time.year() < 0 { year_zero } else { time };
 ```
 
-Wrong behaviour: an end whose sequence is above `MAX_SEQUENCE` and whose
-time cannot be written in UTC is refused for its time, not for its
-sequence. Rule broken: `open_read`'s doc, "each end of the window's
-sequence before its time", which the cold review of ca69644 (finding 5)
-asked for. The new test
-`given_a_first_end_time_and_a_last_end_sequence_that_are_refused_then_the_time_is_named`
-checks the order across the two ends only: the end it refuses for its time
-has a good sequence, and the end it refuses for its sequence has a good
-time. Class (b): an end needs both a sequence above 2^53 − 1 and a date
-after 9999-12-31 in UTC.
-Caught by: nothing.
-Test needed: in `routes/window/tests.rs`, a window whose first end has both
-a sequence above `MAX_SEQUENCE` and a time of `9999-12-31 23:30 -01:00` is
-refused with "above the protocol's highest".
+Wrong behaviour: the clamp reads the year in the time's own offset, not the
+instant. `0000-01-01T00:30+01:00` (in UTC `-0001-12-31T23:30Z`) is in year
+0 by its own offset, so it is not clamped. Its start data then cannot be
+written, and the read is refused `internal` when it should start from
+`0000-01-01T00:00:00Z`. `-0001-12-31T23:30-01:00` (in UTC
+`0000-01-01T00:30Z`) is in year -1 by its own offset, so it is clamped to
+`0000-01-01T00:00:00Z` when it should be written as `0000-01-01T00:30:00Z`.
+The same applies to a window end's `created`.
 
-### 3. A reconnect's start frame data is not checked to be an object (class b)
+Rule broken: `from_year_zero`'s doc and `MAPPING.md` Area B (slice SQ4):
+"a time before 0000-01-01T00:00:00Z", an instant, is written as that time,
+and any later time is written as it is, in UTC. The code before the slice
+(`time_json`) compared instants too.
 
-`crates/gotoes-client/src/stream/live/start.rs:118`, `start_data`:
+Comparing the year instead of the instant is a mistake an author can make
+without meaning to. It changes results only for times within a day of
+year 0, so it is class (b).
 
-```diff
--        let asked = if self.start == FirstStart::Unread {
--            expected(self.resend.asked())
--        } else {
--            StartExpected::default()
--        };
-+        if self.start != FirstStart::Unread {
-+            return Ok((None, None));
-+        }
-+        let asked = expected(self.resend.asked());
-```
+Caught by: nothing (847 of 847 pass).
+`start_time_tests::given_a_start_time_before_and_after_year_0_then_each_route_writes_it_from_year_0`
+and `routes::window::tests::given_an_end_created_before_year_0_then_it_is_written_from_year_0`
+use UTC times only (`at(...)`, `datetime!(... UTC)`).
 
-Wrong behaviour: the data of a start frame after the first one (a
-reconnect's) is not read at all, so `data: 7` or `data: nope` on a
-reconnect is accepted instead of refused with `a start frame whose data is
-not a JSON object`. Rule broken: `MAPPING.md` Area B, slice SQ4 ("of a
-reconnect's start frame only that its data is an object"), and the
-`StartExpected` row ("what the client passes for a reconnect's start frame,
-whose data is checked to be an object only"). An early return like this is
-easy to write by accident; the code before the slice had this shape, with
-the object check placed before the return. Class (b): only a server that
-sends a valid first start frame and a non-object one on a reconnect is
-affected.
-Caught by: nothing (276 of 276 `gotoes-client` tests pass).
-`given_start_frame_data_that_is_not_a_json_object_then_it_is_a_malformed_response`
-covers the first start frame only.
-Test needed: in `tests/client/live_window.rs`, a stream whose first
-connection sends a good start frame and an event, then closes. The
-reconnect's start frame has `data: 7`. The stream must yield the malformed
-response `a start frame whose data is not a JSON object`.
+Test needed: add two cases with offsets to the start time test in
+`routes/start_time_tests.rs`: `0000-01-01 00:30 +01:00` is written as
+`0000-01-01T00:00:00Z`, and `-0001-12-31 23:30 -01:00` is written as
+`0000-01-01T00:30:00Z`. The same two as a window end's `created` in
+`routes/window/tests.rs` would cover `checked_window` too.
 
 ## Variants of class (c) that passed
 
-None.
+None from the slice's new behaviour. Outside it:
+
+- `routes/window.rs:81`, `open_read`'s filtered branch (pre-slice code from
+  slice Q2, unchanged here except for the check after it). When the
+  filter/map passes no events, the store's window is kept:
+  `Some(window_of(events.held())).filter(|w| w.count() > 0).or(Some(window))`.
+  No test caught it. It takes a branch added on purpose, and the line is
+  not the slice's, so it is recorded here only. A test that would refuse
+  it: a `latest_n` read under a filter/map that passes none of the window's
+  events writes `{"count":0}`.
+
+## Equivalent edits (not wrong implementations)
+
+- `client/src/stream/window.rs` `expected`: `} else if asked.at_time {`
+  (from_time not asked for when there is `latest_n`). `Asked::of` takes
+  `latest_n` from `Start::LatestN` and `at_time` from `Start::Time` or
+  `Start::Interval`, which are variants of one enum, so both are never set.
+  The tests pass.
+- `protocol/src/start/read.rs` `integer`: the digits-only check removed.
+  A `RawValue` holds valid JSON only, and `u64::from_str` refuses `-`, `.`
+  and `e`; the `+` it would accept is not valid JSON. The tests pass.
 
 ## Attempts caught
 
 Each entry gives the change and the tests that refused it.
 
-- A. `query_start.rs` `Started::of`: `at_sequence: start.after.after().is_some()` (the beginning read as no sequence). Refused by `resolved_start::given_a_historical_query_from_a_schema_type_cut_off_before_its_first_event_then_it_resumes_from_the_reported_sequence`.
-- B. `live/start.rs`: every start frame read with the request's `expected`, a reconnect's too. Refused by `live_window::given_a_reconnects_start_frame_with_a_window_then_it_is_not_read` and 3 others.
-- C. `stream/window.rs` `smaller_of`: `max` in place of `min`. Refused by `stream::window::tests::given_a_limit_and_latest_n_then_the_window_is_at_most_the_smaller` and 5 client tests.
-- C2. `Started::of`: `time: None`. Refused by `resolved_start::given_a_historical_query_from_an_interval_cut_off_before_its_first_event_then_it_resumes_from_the_reported_time` and the contracts suite.
-- D. `read/window.rs` `check_ends`: a window of 1 compares the sequences only. Refused by `given_window_ends_that_cannot_hold_the_count_then_they_are_refused`.
-- E. `read_window`: count 0 refuses a `first` only, and lets a `last` through. Refused by `given_a_window_without_good_ends_then_each_problem_is_named`.
-- F. `read.rs` `sequence`: no upper bound at `MAX_SEQUENCE`. Refused by `given_a_start_line_without_a_good_after_then_it_is_refused` and 3 others.
-- G. `read_after`: 0 read as `NoSequence`. Refused by 4 tests.
-- H. `StartAt::wire`: `Beginning` written as `null`. Refused by 7 tests (protocol and server routes).
-- P20. `read_window`: `first` read with `fields.get`, so `null` is not treated as absent. Refused by `given_a_window_without_good_ends_then_each_problem_is_named`.
-- S1. `from_year_zero` without the clamp. Refused by `start_time_tests::given_a_start_time_before_and_after_year_0_then_each_route_writes_it_from_year_0` and 2 others.
-- S3. `from_year_zero` without its write check, so the failure is found later, at `written`. Refused by `given_a_first_end_time_and_a_last_end_sequence_that_are_refused_then_the_time_is_named`.
-- S6. `open_read` writes the data only when there is a window. Refused by 4 server tests.
-- F5. `format_rfc3339` `go_zone`: `offset.is_utc()` in place of `seconds == 0`. This is equivalent, because an offset under a minute is not UTC and its minutes are still 0, so it is not a wrong implementation. All 997 `gotoes-postgres` tests pass.
+- m2. `decode_frame` reads the window before `from_time`. Refused by `start::read::tests::given_both_asked_for_then_the_line_checks_the_window_first_and_the_frame_the_time`.
+- m3. `sequence`: `< MAX_SEQUENCE`. Refused by `start::read::tests::given_a_good_after_then_it_is_read_and_a_field_twice_is_its_last_value` and `query_start_line::given_blank_lines_and_fields_not_defined_then_the_start_line_is_read_leniently`.
+- m4. `StartLine::decode` takes `start` through `field`, so `"start":null` is not a start line. Refused by `start::read::tests::given_a_line_that_is_not_a_start_line_then_it_is_refused`.
+- m5. `count as u32` (truncating) in place of `u32::try_from`. Refused by `start::read::tests::given_a_window_without_a_good_count_then_each_problem_is_named` and 1 client test.
+- m6. `check_ends`: room counted one too many. Refused by `given_window_ends_that_cannot_hold_the_count_then_they_are_refused` and 1 client test.
+- m7. `count > at_most + 1`. Refused by 4 tests.
+- m8. `StartData` writes `from_time` before `window`. Refused by `start::tests::given_a_window_and_a_time_then_the_line_writes_after_window_and_from_time_in_order`.
+- m9. A start line without `after` read as no sequence. Refused by `given_a_start_line_without_a_good_after_then_it_is_refused` and 1 client test.
+- m10. The start line's `window` read with `fields.get`, so `null` counts as present. Refused by 2 tests.
+- n1, n2. `checked_window` leaves the last (or the first) end unchecked. Each refused by 3 tests in `routes::window::tests`.
+- n3. `Opened::start_at` writes the beginning as no sequence. Refused by 12 or more server tests.
+- n4. `YEAR_ZERO` one second late. Refused by 4 tests.
+- n5. Start data written when it holds nothing (`data: {}`). Refused by 12 or more server tests.
+- n6. Start data written only when there is a window. Refused by 6 tests, including the client contracts suite.
+- n7. A window of 0 with only one of `first` and `last` accepted. Refused by 2 tests.
+- n9. `"after":null` refused. Refused by 12 or more tests.
+- n11. `from_year_zero` converts to UTC. Refused by `given_a_first_end_time_and_a_last_end_sequence_that_are_refused_then_the_time_is_named`.
+- n12. The window writes `first` as both ends. Refused by 9 tests.
+- p1. `Started::of`: the beginning read as not at a sequence. Refused by `resolved_start::given_a_historical_query_from_a_schema_type_cut_off_before_its_first_event_then_it_resumes_from_the_reported_sequence`.
+- p7. `StartFrame::frame` writes the beginning as an empty `id:`. Refused by 12 or more server tests.
+- p8. The start line leaves `after` out for no sequence. Refused by 9 tests.
+- p12. `from_year_zero` refuses by the year in the time's own offset (`time.year() > 9999`), not by writing it in UTC. Refused by `given_a_first_end_time_and_a_last_end_sequence_that_are_refused_then_the_time_is_named`.
 
-I also read the following without finding a wrong implementation that the
-tests accept:
-- `format_rfc3339`: the year's sign and width, and the offset's sign and truncation. The cases -30, -59, 30, -90 s and years -1, 0 and -9999 pin them.
-- The dev server's `backend`: empty, whitespace and non-UTF-8 values.
-- The dev server's exit statuses, its message prefix, its order before binding, and `close_serving`. The lifecycle test and `tests/sqlite_file.rs` cover them.
+Not attempted again, because no library code changed since round 1 and
+round 1 found no survivor there: `format_rfc3339`, the dev server's
+`backend` and exit statuses, and `Served`. The served SQLite tests add no
+library code (`gotoes-sqlite/src` changes only in `health/tests`).
+
+## Entries for TIDY.md
+
+- `reviews/SQ4/adversary.md`, new survivor 1, class (b):
+  `gotoes-server` `routes/window.rs` `from_year_zero` clamps by the
+  instant, and no test uses an offset near year 0, so a clamp by the year
+  in the time's own offset passes. Test that would refuse it: in
+  `routes/start_time_tests.rs`, a start time of `0000-01-01 00:30 +01:00`
+  is written as `0000-01-01T00:00:00Z` and one of
+  `-0001-12-31 23:30 -01:00` as `0000-01-01T00:30:00Z`. The same two as a
+  window end's `created` in `routes/window/tests.rs`.
