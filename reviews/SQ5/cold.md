@@ -1,0 +1,29 @@
+Commit: 541b2abf8373420c1a47fcb71f62f89e2866f445
+Verdict: fail
+
+Cold review of slice SQ5. Base 1a7382a54adb475fbca77c8f2aa499d368efa545; Go reference main 8fb72a1 (no SQLite store in Go; behaviour settled by founder decision 115 (a) and TIDY "2027-01-02, slice SQ4" point (d)).
+
+Gate: `scripts/check full` in a scratch worktree at 541b2abf (own `CARGO_TARGET_DIR`, `CARGO_BUILD_JOBS=4`, `npm ci` run first) exited 0 ("full gate passed").
+
+What I checked and found to hold:
+- The cause is what TIDY says it is. With the four source files reverted to 1a7382a5 (tests kept), all three `runtime::tests` timing tests fail (`Write(Batch): the first sleep took 1.002490227s`; the append is refused `database is locked` at about 1.0 s, not early). With the slice they pass.
+- The new served test, `given_another_connections_write_lock_when_the_server_shuts_down_in_order_then_the_held_append_completes_once_released`, run alone from its test binary: 18 of 30 runs failed without the fix ("served before the append"); 0 of 30 failed with it.
+- With only `QueryStream::poll_next`'s wrapper removed, the table test fails naming `Stream(LivePoll)` (the sleep took 903 ms), as TIDY point 3 says it does.
+- The change to `given_a_live_stream_when_the_server_shuts_down_in_order_and_restarts_on_its_file_then_the_client_resumes_with_the_sequences_continued` (`tests/served/shutdown.rs:155`, `released`) does not loosen it in any way that matters. The old check (`strong_count == 1` as soon as the serve future returned) tested something axum 0.8.9 does not guarantee. In `src/serve/mod.rs` the connection task calls `drop(close_rx)` at line 414, before the pinned `conn` (line 396), which holds the router, drops at the end of the task. So the serve future can return before the last route lets go. The Shutdown (slice H4) text in MAPPING.md already asks the application to "close its store once no route holds it" after serve returns, and the dev binary checks only after the runtime's shutdown. A route that keeps the store still fails the test, after `STEP` (2 s, source named in the doc). The lines TIDY cites are correct.
+- No public item changes: there are no new `pub` items, and the MAPPING.md change is only the dependency row's note. `Cargo.lock` is unchanged, and the workspace already builds tokio with `rt-multi-thread`. No `#[allow]` or `#[expect]` was added, and no test is skipped.
+
+Findings
+
+1. `crates/gotoes-sqlite/src/runtime.rs:28-35` (`blocking`): every store call now panics when it is made inside a `tokio::task::LocalSet` on a multi-thread runtime. Before the slice the same call completed. `blocking` decides only from `Handle::try_current()` and `runtime_flavor() == MultiThread`. Tokio's `block_in_place` also panics when the thread's runtime context does not allow it, and a multi-thread `Handle` is current in both of these cases:
+   - a `LocalSet` driven in the multi-thread runtime's `block_on` (`local.run_until(...)` with `spawn_local`), which is the usual way to run `!Send` code on such a runtime;
+   - a current-thread runtime's `block_on` with a multi-thread runtime's handle entered (`Handle::enter`).
+   Reviewer tests added in a scratch worktree (not committed) show both. `store.add_event(...)` panics at `runtime.rs:31` with "cannot call `block_in_place` from a `current_thread` runtime or from within a `LocalSet`". At 1a7382a5 the same calls completed. This changes behaviour: a library call that used to return now panics. The slice also makes the following statements untrue:
+   - the doc on `blocking` (`runtime.rs:22-27`: "Run as it is otherwise: on a current-thread runtime ... and outside a Tokio runtime");
+   - the public doc of `OpenOptions::open` (`open.rs:149-151`: "on a Tokio runtime with worker threads, the wait hands the worker's other tasks to another thread");
+   - `traits.rs:9-12`;
+   - TIDY SQ5 point 2 ("otherwise (a current-thread runtime, where `block_in_place` panics; no runtime) it runs the closure as it is").
+   No test covers a `LocalSet`. Which runtimes the store supports is not settled in the slice, and point 6 (b) says "the store's documentation says the wait happens, not which runtime to use". So the fix brings in a restriction, "do not use the store from a LocalSet", that nobody decided and nothing documents.
+
+2. `crates/gotoes-sqlite/src/lifecycle.rs:124-126` (`close`) and `:104-106` (`start`) still block the caller's worker for the whole SQLite wait, so TIDY SQ5 point 2 is not true as written. An erasure run holds the lifecycle lock for its whole run (`gotoes-localstore/src/lifecycle.rs`, `run_if_started`: `let lifecycle = store.lifecycle(); ... store.erase_expired(...)`), including the busy-timeout wait of up to 1 s inside `blocking`, and longer when it first waits behind an append. `close` takes that lock with a plain `Mutex::lock` and does not go through `blocking`, and `start` does the same. The public doc of `close` calls this wait "the wait is for the store's lock, which the run holds" (`lifecycle.rs:116`). TIDY point 2, however, says "Every entry point that takes the store's lock goes through it ... A call waiting for the store's lock behind such an append holds its worker as long, so each of those is covered", and lists neither `close` nor `start`. A reviewer test on the slice's one-worker runtime shows it: another connection holds the write lock, a thread holds the lifecycle lock and runs `erase_expired`, a task calls `store.close()`, and the test's 100 ms sleep took 955 ms (bound 500 ms). The dev binary calls `close` only after the runtime has shut down, so it is not affected. An application that closes the store from a task, as the Shutdown (slice H4) text describes, is affected. So either the claim is false or the fix is incomplete. Which one it is has to be reported, not left as is.
+
+I found nothing else to report on idiom, dependencies or gates.
