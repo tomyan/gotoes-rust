@@ -107,6 +107,58 @@ fn given_another_connection_holding_the_write_lock_when_appended_then_storage_af
     assert_eq!(store.add_event_now(quote("quote-1", "acme")), Ok(seq(1)));
 }
 
+/// When the other connection releases its lock in the tests that release
+/// it after the busy timeout: half a timeout after it, and half a timeout
+/// before a second wait of 1 s would end (slice SQ5's test adversary,
+/// round 1: an append that began its transaction again after `SQLITE_BUSY`
+/// waited 2 s and was stored).
+const RELEASED_AFTER_TIMEOUT: Duration = Duration::from_millis(1500);
+
+/// `other`, holding the file's write lock, released on a thread of its own
+/// after [`RELEASED_AFTER_TIMEOUT`].
+fn released_late(other: Connection) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        std::thread::sleep(RELEASED_AFTER_TIMEOUT);
+        other.execute_batch("ROLLBACK").expect("released");
+    })
+}
+
+// The store waits 1 s once, not again: a lock released after the busy
+// timeout, and before a second one would end, leaves the append refused.
+#[test]
+fn given_another_connection_releasing_its_lock_after_the_timeout_when_appended_then_storage() {
+    let path = TempPath::new("released-late");
+    let store = SqliteStore::open(&path.0).expect("a new file");
+    let other = Connection::open(&path.0).expect("the file");
+    other.execute_batch("BEGIN IMMEDIATE").expect("the lock");
+    let release = released_late(other);
+
+    let added = store.add_event_now(quote("quote-1", "acme"));
+
+    release.join().expect("the other connection");
+    assert!(matches!(added, Err(Error::Storage { .. })), "{added:?}");
+    assert_eq!(store.add_event_now(quote("quote-1", "acme")), Ok(seq(1)));
+}
+
+// As above, for an open of the file.
+#[test]
+fn given_another_connection_releasing_its_lock_after_the_timeout_when_opened_then_storage() {
+    let path = TempPath::new("released-late-open");
+    drop(SqliteStore::open(&path.0).expect("a new file"));
+    let other = Connection::open(&path.0).expect("the file");
+    other.execute_batch("BEGIN IMMEDIATE").expect("the lock");
+    let release = released_late(other);
+
+    let refused = SqliteStore::open(&path.0);
+
+    release.join().expect("the other connection");
+    assert!(
+        matches!(refused, Err(OpenError::Storage { .. })),
+        "{refused:?}"
+    );
+    assert!(SqliteStore::open(&path.0).is_ok());
+}
+
 #[test]
 fn given_another_connection_holding_the_write_lock_when_opened_then_storage_after_the_timeout() {
     let path = TempPath::new("locked-open");
